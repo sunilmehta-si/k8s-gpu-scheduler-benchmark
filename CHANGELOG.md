@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+Thirty cluster runs instead of one. `gsb repeats` summarises them, and the README's real-scheduler table now gives
+medians and each outcome's cost: Kueue as installed costs $5.21 per useful GPU-hour in 21 of 30 runs, not the $3.97
+one run showed. `gsb versions` checks the kind node image and names an earlier release that is ready when the newest
+is not, Dependabot waits 14 days, and the cluster runs install Kueue v0.20.6 and KAI Scheduler 0.19.0.
+
 ### Fixed
 - The README's real-scheduler table put Kueue as installed at $3.97 per useful GPU-hour, level with KAI. That came
   from one run (38889757797), and it was Kueue's less common outcome. Over all 30 runs since the kwok fixes, Kueue
@@ -27,6 +34,8 @@
 - `gsb versions` names an earlier release that is already 14 days old when the newest is not (Kueue v0.20.4
   while v0.20.5 waits), and `--strict` fails on it. Before, such a pin read as "too new" until the newest release
   aged, holding back a fix that was ready. `--json` adds `adoptable_now`, `ready` and `ready_published`.
+- CI runs weekly as well as on every push, so the pin drift report in the summary stays current between pushes.
+- `docs/cluster-runs.md` says how to bump a pinned release and what to look at in the cluster run that follows.
 
 ### Changed
 - The cluster workflow installs KAI Scheduler 0.19.0 (was 0.18.7; published 11 Nov, adoptable from 25 Nov), a minor
@@ -45,13 +54,9 @@
   until 26 Nov.
 - The cluster workflow installs Kueue v0.20.4 (was v0.20.3; published 29 Oct, adoptable from 12 Nov). Its notes
   change Kueue's scheduler log messages and levels; the runs collect those logs but nothing here parses them.
-- Pull requests are reviewed with the code review tool at v0.9.0.
+- Pull requests are reviewed with agentic-code-review-tool v0.11.1 (was v0.7.0), pinned by commit.
 - `gsb versions` reports the newest stable release (the highest plain x.y.z that is not a draft or prerelease), not
   the one GitHub marks latest, so a project that marks its release candidates is not compared against one.
-
-### Added
-- CI runs weekly as well as on every push, so the pin drift report in the summary stays current between pushes.
-- `docs/cluster-runs.md` says how to bump a pinned release and what to look at in the cluster run that follows.
 
 ## [0.5.0] - 2026-10-29
 
