@@ -172,3 +172,19 @@ class DocsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CollectionDelayTests(unittest.TestCase):
+    """The docs say the GPU-packing stacks' last pods finished within 1.5% of the model in the committed runs."""
+
+    def test_last_pods_of_the_gpu_packing_stacks_are_within_1_5_percent_of_the_model(self):
+        methodology = " ".join((ROOT / "docs/methodology.md").read_text().split())
+        for stack in GPU_AWARE:
+            cluster = json.loads((ROOT / f"results/cluster/cluster-{stack}.json").read_text())["stacks"][stack]
+            model = json.loads((ROOT / f"results/cluster/model-{stack}.json").read_text())["stacks"][stack]
+            last = max(p["end_s"] for p in cluster["placements"] if p["end_s"] is not None) / 3600
+            with self.subTest(stack=stack):
+                self.assertLessEqual(last / model["makespan_h"] - 1, 0.015)
+                self.assertGreater(cluster["makespan_h"] - last, 0.25)     # the collection delay, as recorded
+                label = "KAI" if stack == "kai" else stack
+                self.assertIn(f"{label} {'at ' if stack == 'kai' else ''}{last:.2f} h", methodology)

@@ -29,6 +29,10 @@ def _apply_with_retry(kube, text: str, sleep, log, attempts: int = 6, wait_s: fl
             sleep(wait_s)
 
 
+def _ended(runs) -> int:
+    return sum(1 for r in runs if r.finished_at is not None or r.phase == "Failed")
+
+
 def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[str, float], speedup: float,
                 timeout_s: float = 1800.0, poll_s: float = 5.0, trace_name: str = "",
                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
@@ -44,11 +48,15 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
     expected = sum(j.replicas for j in jobs)
     deadline = replay_start + timeout_s
     runs = collect(kube)
-    while sum(1 for r in runs if r.finished_at is not None) < expected and clock() < deadline:
+    # The Jobs have backoffLimit 0, so a failed pod is never replaced: once every pod has succeeded or failed there is
+    # nothing left to wait for.
+    while _ended(runs) < expected and clock() < deadline:
         sleep(poll_s)
         runs = collect(kube)
     done = sum(1 for r in runs if r.finished_at is not None)
-    log(f"{done}/{expected} pods finished" + ("" if done == expected else " before the timeout"))
+    failed = sum(1 for r in runs if r.phase == "Failed")
+    log(f"{done}/{expected} pods finished" + (f", {failed} failed" if failed else "")
+        + ("" if _ended(runs) >= expected else " before the timeout"))
     check = runtime_check(jobs, runs, speedup)
     log(f"runtime check: {'ok' if check['ok'] else 'FAILED'} ({check.get('median_ratio', '-')}x expected over "
         f"{check['pods_checked']} pods, median start lag {check.get('median_start_lag_s', '-')} s) {check['reason']}".rstrip())

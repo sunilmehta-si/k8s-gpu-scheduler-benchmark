@@ -80,9 +80,10 @@ The [cluster workflow](.github/workflows/cluster.yml) installs each real schedul
 [kwok](https://kwok.sigs.k8s.io/) GPU nodes on every push, replays the trace, and compares the result with the model
 job by job. Over 100 placement seeds, the model's median is within 4% of the median of 30 real Volcano runs, and
 every real default-scheduler and Kueue run falls inside the model's range; Volcano's less common outcome (11.1 h)
-is slower than any of the model's seeds (9.5 h at most). The stacks that pack GPUs are a consistent 6%
-slower on the real control plane (7.3 h against 6.9 h), which is scheduling latency the model leaves out
-([methodology](docs/methodology.md#how-close-is-the-model)).
+is slower than any of the model's seeds (9.5 h at most). The stacks that pack GPUs finish in 7.3 h on the real
+control plane against 6.9 h in the model, but most of that gap was the harness: up to 0.4 h came from when the results
+were collected, not from the schedulers. Their last pods finished within 1.5% of the model (the harness is fixed;
+[methodology](docs/methodology.md#how-close-is-the-model)).
 
 The runs check themselves: each pod's runtime against its expected runtime, and the time from being bound to a node
 to starting. Those checks caught two kwok settings that made results look plausible and wrong: a jitter value that

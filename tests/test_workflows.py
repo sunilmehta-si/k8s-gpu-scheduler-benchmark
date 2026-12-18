@@ -48,3 +48,12 @@ class WorkflowTests(unittest.TestCase):
         flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
         for name, job in flow["jobs"].items():
             self.assertNotIn("latest", str(job["runs-on"]), name)
+
+
+class PythonVersionTests(unittest.TestCase):
+    def test_the_tests_run_on_the_oldest_supported_python_and_the_newest_two(self):
+        # tomllib is not in Python 3.10, which this suite also runs on
+        oldest = re.search(r'requires-python = ">=([\d.]+)"', (ROOT / "pyproject.toml").read_text())[1]
+        matrix = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["test"]["strategy"]["matrix"]
+        self.assertEqual(matrix["python"][0], oldest)
+        self.assertEqual(matrix["python"][-2:], ["3.14", "3.15"])

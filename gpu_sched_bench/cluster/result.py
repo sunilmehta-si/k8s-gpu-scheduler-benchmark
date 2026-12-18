@@ -1,6 +1,7 @@
 """Turn collected pod runs into the simulator's Result, so a cluster run is measured by exactly the same metrics code.
 
-Wall-clock times are mapped back to trace time: (t - replay_start) * speedup + first arrival. A gang job's start
+Wall-clock times are mapped back to trace time: (t - replay_start) * speedup + first arrival. The run ends when its last
+pod finished, or at collection if a pod never did. A gang job's start
 is when its last pod started, and its earlier pods count as stranded until then, as in the model. Preemptions are
 not visible from final pod state, so preempted work is reported as 0 for cluster runs.
 """
@@ -28,7 +29,9 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
         rec = JobRecord(job, [None] * n, [None] * n, [None] * n, [None] * n, [None] * n, [job.duration_s] * n)
         pods = sorted(by_job.get(job.id, []), key=lambda r: (r.scheduled_at or float("inf"), r.name))[:n]
         for i, pod in enumerate(pods):
-            if pod.node is None:
+            # A replica counts as placed from its PodScheduled time; without one it has no start of its allocation,
+            # and a node with no placement time broke the cost metrics.
+            if pod.node is None or pod.scheduled_at is None:
                 continue
             rec.nodes[i] = pod.node
             rec.placed_at[i] = trace_time(pod.scheduled_at)
@@ -40,7 +43,10 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
         records[job.id] = rec
 
     ends = [e for r in records.values() for e in r.replica_end if e is not None]
-    makespan = max(ends + ([trace_time(collected_at)] if collected_at else []) + [t_first])
+    # A run that finished ends with its last pod. Collection comes later, by up to a poll interval, which the speedup
+    # turns into trace minutes of idle, billed GPUs; it counts only while some pod is still unfinished.
+    unfinished = any(e is None for r in records.values() for e in r.replica_end)
+    makespan = max(ends + ([trace_time(collected_at)] if collected_at and unfinished else []) + [t_first])
     allocated = stranded = 0.0
     events: list[tuple[float, str, int]] = []      # (time, node, +gpus allocated / -gpus freed)
     for rec in records.values():

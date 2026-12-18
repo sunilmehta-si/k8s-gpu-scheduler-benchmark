@@ -82,8 +82,14 @@ placement seeds:
 | KAI | 6.9 h | 7.3 h (7.3-7.4) | +6% |
 | default-, kueue-, volcano-binpack | 6.9 h | 7.3 h each (7.3-7.4) | +6% |
 
-Every stack that packs GPUs is 6% slower on the real control plane than in the model, consistently: that is
-scheduling and controller latency, which the model does not include. The stacks that place GPU pods without looking at
+Every stack that packs GPUs measured 6% slower on the real control plane than in the model, consistently. Most of that
+was the harness, not the schedulers: in 0.6.0 and earlier, a cluster run's time to finish was when gsb collected the pods, up to
+a 5-second poll interval after the last pod finished, which at a speedup of 300 is up to 25 trace minutes. In the
+committed runs ([results/cluster/](../results/cluster/)) the last pod of each GPU-packing stack finished 0 to 1.5%
+after the model's 6.93 h: KAI at 7.02 h, default-binpack 6.93 h, kueue-binpack 6.98 h, volcano-binpack 7.03 h. That
+remainder is scheduling and controller latency, which the model does not include. The medians in the table above and
+in the README were all measured the same way, with the same delay, so the comparisons between stacks hold; their
+absolute times and costs are a little high, and the idle GPUs in the delay were billed too. The stacks that place GPU pods without looking at
 GPUs vary from run to run, on the real scheduler as in the model, because their outcome depends on which nodes small
 pods happen to land on. On the real schedulers that variation takes the form of two outcomes rather than a spread:
 whether an inference pod lands on an H100 node decides every default-scheduler and Kueue run.

@@ -26,6 +26,8 @@ class TraceTests(unittest.TestCase):
             "replicas must be a positive integer": line(replicas=0),
             "duration_s must be a number > 0": line(duration_s=0),
             "unknown field": line(gpu=1),
+            "arrival_s must be a number >= 0": line(arrival_s=True),
+            "duration_s must be a number > 0": line(duration_s=True),
         }
         for message, text in cases.items():
             with self.subTest(message=message), self.assertRaisesRegex(TraceError, message):
@@ -37,3 +39,31 @@ class TraceTests(unittest.TestCase):
         jobs = [Job("big", 0, "a", "training", 1, 16, 60)]
         with self.assertRaisesRegex(TraceError, "more GPUs per replica than any node has"):
             check_fits(jobs, 8)
+
+
+class NonFiniteTimesTests(unittest.TestCase):
+    def test_nan_and_infinity_are_not_times(self):
+        # Python's json reads these literals; a NaN arrival would make the sort by arrival meaningless.
+        for field, literal in (("arrival_s", "NaN"), ("arrival_s", "Infinity"), ("duration_s", "NaN"),
+                               ("duration_s", "Infinity")):
+            text = line(**{field: 7}).replace(f'"{field}": 7', f'"{field}": {literal}')
+            with self.subTest(field=field, literal=literal), self.assertRaisesRegex(TraceError, field):
+                parse([text])
+
+
+class FieldTypeTests(unittest.TestCase):
+    def test_types_are_checked_rather_than_coerced(self):
+        cases = [
+            ("gang must be true or false", line(gang="false")),     # bool("false") is True: a gang by accident
+            ("priority must be an integer", line(priority=1.7)),     # int(1.7) silently became 1
+            ("priority must be an integer", line(priority="high")),  # was a bare ValueError
+            ("team must be a string", line(team=["a"])),
+            ("id must be a string", line(id=7)),
+        ]
+        for message, text in cases:
+            with self.subTest(message=message), self.assertRaisesRegex(TraceError, message):
+                parse([text])
+
+    def test_valid_optional_fields_still_load(self):
+        job = parse([line(priority=-5, gang=False, model="llama", gpu_model="NVIDIA-L40S")])[0]
+        self.assertEqual((job.priority, job.gang, job.model, job.gpu_model), (-5, False, "llama", "NVIDIA-L40S"))

@@ -59,6 +59,22 @@ class ClusterRunTests(unittest.TestCase):
         self.assertGreaterEqual(clock.t, 30)
 
 
+    def test_a_failed_pod_ends_the_wait(self):
+        # backoffLimit is 0, so the Job will never replace it; waiting out --timeout would only delay the results.
+        from gpu_sched_bench.cluster.collect import ts
+        clock = Clock(ts("2026-10-15T00:00:00Z"))
+        failed = {"metadata": {"name": "b-0", "labels": {"gsb.io/job": "b"}}, "spec": {"nodeName": "n-001"},
+                  "status": {"phase": "Failed", "conditions": [{"type": "PodScheduled", "status": "True",
+                                                                "lastTransitionTime": "2026-10-15T00:00:01Z"}]}}
+        kube = FakeKubectl({"pods": {"items": [finished_pod("a", "n-000", 0, 10), failed]}})
+        logs = []
+        doc = run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=1800, poll_s=5, clock=clock,
+                          sleep=clock.sleep, log=logs.append)
+        self.assertLess(clock.t - ts("2026-10-15T00:00:00Z"), 5)
+        self.assertIn("1/2 pods finished, 1 failed", logs)
+        self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 1)
+
+
 class SetupRetryTests(unittest.TestCase):
     def test_retries_until_the_webhook_is_ready(self):
         from gpu_sched_bench.cluster.kube import KubeError

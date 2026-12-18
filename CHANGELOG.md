@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Fixed
+- A cluster run's time to finish was when gsb collected the pods, up to a 5-second poll after the last pod finished:
+  up to 25 trace minutes at a speedup of 300, with every GPU billed as idle meanwhile. It is now when the last pod
+  finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; in the
+  committed runs their last pods finished within 1.5% of the model, and the docs now say so. The recorded results are
+  unchanged: every run had the same delay, so the stacks still compare, but their times and costs are a little high.
+- A pod with a node but no scheduled time made the cost metrics raise a TypeError; it now counts as not placed.
+- `gsb cluster run` waited until `--timeout` after a pod failed, though the Jobs never replace one. It stops once
+  every pod has ended.
+- Traces accepted NaN and Infinity as times and `"gang": "false"` as a gang; fleets accepted `count: true`, a NaN price
+  and labels that replaced a node's GPU model on the cluster. Both files are now type-checked.
+
+### Security
+- `gsb cluster run` and `scripts/install-<stack>.sh` acted on kubectl's current context, whatever it was, creating
+  fake GPU nodes and cluster-wide schedulers. They now refuse a context that is not `kind-*`, unless told otherwise
+  (`--allow-any-context`, `GSB_ALLOW_ANY_CONTEXT=1`).
+
+### Changed
+- The tests also run on Python 3.14 and 3.15.
+
 ## [0.6.0] - 2026-12-03
 
 Thirty cluster runs instead of one. `gsb repeats` summarises them, and the README's real-scheduler table now gives
