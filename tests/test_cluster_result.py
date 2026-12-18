@@ -40,3 +40,14 @@ class ClusterResultTests(unittest.TestCase):
         self.assertEqual(r.unfinished, ["x"])
         self.assertAlmostEqual(r.makespan, 600, places=6)                     # until collection, in trace time
         self.assertGreater(metrics.fragmentation(r)["idle_while_waiting_gpu_h"], 0)
+
+    def test_a_finished_run_ends_with_its_last_pod_not_at_collection(self):
+        # Collected 5 wall seconds after the last pod finished: at a speedup of 60 that is 300 trace seconds of
+        # idle GPUs, which must not count towards time to finish or cost.
+        jobs = [Job("a", 0, "red", "training", 1, 8, 600)]
+        runs = [run("a", "a-0", "n-000", 0, 0, 600)]
+        late = to_result(FLEET, jobs, runs, "kai", START, SPEED, collected_at=START + 600 / SPEED + 5)
+        exact = to_result(FLEET, jobs, runs, "kai", START, SPEED)
+        self.assertAlmostEqual(late.makespan, 600, places=6)
+        self.assertEqual(metrics.cost(late), metrics.cost(exact))
+        self.assertEqual(metrics.core(late), metrics.core(exact))
