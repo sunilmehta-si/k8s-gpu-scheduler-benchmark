@@ -26,6 +26,8 @@ class TraceTests(unittest.TestCase):
             "replicas must be a positive integer": line(replicas=0),
             "duration_s must be a number > 0": line(duration_s=0),
             "unknown field": line(gpu=1),
+            "arrival_s must be a number >= 0": line(arrival_s=True),
+            "duration_s must be a number > 0": line(duration_s=True),
         }
         for message, text in cases.items():
             with self.subTest(message=message), self.assertRaisesRegex(TraceError, message):
@@ -37,3 +39,13 @@ class TraceTests(unittest.TestCase):
         jobs = [Job("big", 0, "a", "training", 1, 16, 60)]
         with self.assertRaisesRegex(TraceError, "more GPUs per replica than any node has"):
             check_fits(jobs, 8)
+
+
+class NonFiniteTimesTests(unittest.TestCase):
+    def test_nan_and_infinity_are_not_times(self):
+        # Python's json reads these literals; a NaN arrival would make the sort by arrival meaningless.
+        for field, literal in (("arrival_s", "NaN"), ("arrival_s", "Infinity"), ("duration_s", "NaN"),
+                               ("duration_s", "Infinity")):
+            text = line(**{field: 7}).replace(f'"{field}": 7', f'"{field}": {literal}')
+            with self.subTest(field=field, literal=literal), self.assertRaisesRegex(TraceError, field):
+                parse([text])

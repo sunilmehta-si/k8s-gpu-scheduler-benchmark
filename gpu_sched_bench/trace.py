@@ -8,6 +8,7 @@ One JSON object per line (JSONL), for example:
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -41,6 +42,10 @@ class Job:
         return self.gpus * self.duration_s
 
 
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _job(raw: dict, line: int) -> Job:
     where = f"line {line}"
     if not isinstance(raw, dict):
@@ -56,9 +61,10 @@ def _job(raw: dict, line: int) -> Job:
     for key in ("replicas", "gpus_per_replica"):
         if not isinstance(raw[key], int) or isinstance(raw[key], bool) or raw[key] < 1:
             raise TraceError(f"{where} ({raw['id']}): {key} must be a positive integer.")
-    if not isinstance(raw["arrival_s"], (int, float)) or raw["arrival_s"] < 0:
+    # JSON as Python reads it allows NaN and Infinity, and true is an int: none of them is a time.
+    if not _number(raw["arrival_s"]) or raw["arrival_s"] < 0:
         raise TraceError(f"{where} ({raw['id']}): arrival_s must be a number >= 0.")
-    if not isinstance(raw["duration_s"], (int, float)) or raw["duration_s"] <= 0:
+    if not _number(raw["duration_s"]) or raw["duration_s"] <= 0:
         raise TraceError(f"{where} ({raw['id']}): duration_s must be a number > 0.")
     return Job(id=str(raw["id"]), arrival_s=float(raw["arrival_s"]), team=str(raw["team"]), kind=raw["kind"],
                replicas=raw["replicas"], gpus_per_replica=raw["gpus_per_replica"], duration_s=float(raw["duration_s"]),
