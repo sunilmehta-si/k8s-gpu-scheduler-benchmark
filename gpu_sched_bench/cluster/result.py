@@ -29,7 +29,9 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
         rec = JobRecord(job, [None] * n, [None] * n, [None] * n, [None] * n, [None] * n, [job.duration_s] * n)
         pods = sorted(by_job.get(job.id, []), key=lambda r: (r.scheduled_at or float("inf"), r.name))[:n]
         for i, pod in enumerate(pods):
-            if pod.node is None:
+            # A replica counts as placed from its PodScheduled time; without one it has no start of its allocation,
+            # and a node with no placement time broke the cost metrics.
+            if pod.node is None or pod.scheduled_at is None:
                 continue
             rec.nodes[i] = pod.node
             rec.placed_at[i] = trace_time(pod.scheduled_at)

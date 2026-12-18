@@ -51,3 +51,12 @@ class ClusterResultTests(unittest.TestCase):
         self.assertAlmostEqual(late.makespan, 600, places=6)
         self.assertEqual(metrics.cost(late), metrics.cost(exact))
         self.assertEqual(metrics.core(late), metrics.core(exact))
+
+    def test_a_pod_with_a_node_but_no_scheduled_time_counts_as_unplaced(self):
+        # Pod status is read as found; a node without a PodScheduled time made cost() raise a TypeError.
+        jobs = [Job("a", 0, "red", "notebook", 1, 1, 600)]
+        pod = PodRun("a", "a-0", "n-000", None, None, None, "Failed")
+        r = to_result(FLEET, jobs, [pod], "default", START, SPEED, collected_at=START + 10)
+        self.assertEqual(r.records["a"].nodes, [None])
+        self.assertEqual(metrics.cost(r)["stranded"], 0)
+        self.assertEqual(r.unfinished, ["a"])
