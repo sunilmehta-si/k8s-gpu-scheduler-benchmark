@@ -10,6 +10,14 @@ class KubeError(RuntimeError):
     pass
 
 
+def require_kind(context: str, allow_any: bool = False) -> None:
+    """gsb cluster run creates fake GPU Nodes and benchmark Jobs. On a real cluster the fake nodes would take real
+    pods, so it runs only on a kind cluster unless told otherwise."""
+    if not allow_any and not context.startswith("kind-"):
+        raise KubeError(f"context {context or '(none)'!r} is not a kind cluster; gsb cluster run creates fake GPU nodes "
+                        "and would change it. Use --context kind-<name>, or --allow-any-context if this is a test cluster.")
+
+
 class Kubectl:
     def __init__(self, context: str | None = None, binary: str = "kubectl", timeout: int = 120):
         self.base = [binary] + (["--context", context] if context else [])
@@ -19,12 +27,16 @@ class Kubectl:
         try:
             proc = subprocess.run([*self.base, *args], input=stdin, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError as exc:
-            raise KubeError(f"{self.base[0]} not found; install kubectl or pass --kubectl") from exc
+            raise KubeError(f"{self.base[0]} not found; install kubectl") from exc
         except subprocess.TimeoutExpired as exc:
             raise KubeError(f"kubectl {' '.join(args[:3])} timed out after {self.timeout}s") from exc
         if proc.returncode != 0:
             raise KubeError(f"kubectl {' '.join(args[:3])} failed: {proc.stderr.strip()[:400]}")
         return proc.stdout
+
+    def current_context(self) -> str:
+        """The context commands go to: the one given, or the kubeconfig's current one."""
+        return self.base[2] if len(self.base) > 2 else self.run("config", "current-context").strip()
 
     def apply(self, manifest_yaml: str, server_side: bool = False) -> str:
         args = ["apply", "-f", "-"] + (["--server-side", "--force-conflicts"] if server_side else [])

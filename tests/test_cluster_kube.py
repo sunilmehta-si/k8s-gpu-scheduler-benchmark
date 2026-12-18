@@ -1,8 +1,14 @@
+import os
 import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from gpu_sched_bench.cluster.kube import FakeKubectl, KubeError, Kubectl
+from gpu_sched_bench.cluster.kube import FakeKubectl, KubeError, Kubectl, require_kind
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class KubectlTests(unittest.TestCase):
@@ -30,3 +36,46 @@ class KubectlTests(unittest.TestCase):
         self.assertEqual(fake.applied, ["a"])
         self.assertEqual(fake.get_json("pods", "-A")["items"][0]["metadata"]["name"], "p")
         self.assertEqual(fake.get_json("nodes"), {"items": []})
+
+
+class KindOnlyTests(unittest.TestCase):
+    """gsb cluster run must not put fake GPU nodes on whatever cluster kubectl happens to point at."""
+
+    def fake_kubectl(self, directory, context):
+        log = Path(directory) / "calls"
+        script = Path(directory) / "kubectl"
+        script.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\n"
+                          f"[ \"$1 $2\" = \"config current-context\" ] && echo {context}\nexit 0\n")
+        script.chmod(0o755)
+        return log
+
+    def run_cli(self, directory, *extra):
+        env = {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
+        args = [sys.executable, "-m", "gpu_sched_bench", "cluster", "run", "--stack", "kai", "--fleet",
+                "fleets/lab-32.yaml", "--trace", "traces/lab-32-smoke.jsonl", "--timeout", "0", "--speedup", "1000000", *extra]
+        return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_refuses_a_context_that_is_not_kind_before_changing_anything(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = self.fake_kubectl(d, "gke_prod_europe-west4_main")
+            out = self.run_cli(d)
+            self.assertEqual(out.returncode, 2)
+            self.assertIn("is not a kind cluster", out.stderr)
+            self.assertEqual(log.read_text().split("\n")[:-1], ["config current-context"])   # nothing applied
+            out = self.run_cli(d, "--context", "gke_prod_europe-west4_main")
+            self.assertEqual(out.returncode, 2)
+            self.assertEqual(log.read_text().count("apply"), 0)
+
+    def test_runs_on_kind_or_when_allowed(self):
+        for context, extra in (("kind-gsb", ()), ("test-cluster", ("--allow-any-context",))):
+            with self.subTest(context=context), tempfile.TemporaryDirectory() as d:
+                log = self.fake_kubectl(d, context)
+                self.run_cli(d, *extra)
+                self.assertIn("apply -f -", log.read_text())
+
+    def test_require_kind(self):
+        require_kind("kind-gsb")
+        require_kind("prod", allow_any=True)
+        for context in ("prod", "", "my-kind-gsb"):
+            with self.subTest(context=context), self.assertRaises(KubeError):
+                require_kind(context)

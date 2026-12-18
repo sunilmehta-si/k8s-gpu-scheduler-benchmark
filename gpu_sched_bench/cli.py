@@ -102,7 +102,9 @@ def _parser() -> argparse.ArgumentParser:
     cr.add_argument("--speedup", type=float, default=60.0, help="Trace seconds per wall second (default: 60).")
     cr.add_argument("--timeout", type=float, default=1800.0, help="Give up waiting after this many wall seconds (default: 1800).")
     cr.add_argument("--quotas", choices=("equal", "none"), default="equal", help="Team quotas (default: equal).")
-    cr.add_argument("--context", help="kubectl context (default: the current one).")
+    cr.add_argument("--context", help="kubectl context (default: the current one). Must be a kind cluster (kind-*).")
+    cr.add_argument("--allow-any-context", action="store_true",
+                    help="Run on a context that is not kind-*. It gets fake GPU nodes: use only a throwaway test cluster.")
     cr.add_argument("--strict", action="store_true",
                     help="Exit 1 if pods did not run for their expected time (a misconfigured kwok), after writing results.")
     cr.add_argument("--output", "-o", help="Write results JSON here instead of stdout.")
@@ -265,7 +267,7 @@ def _cmd_repeats(args: argparse.Namespace) -> int:
 
 
 def _cmd_cluster(args: argparse.Namespace) -> int:
-    from .cluster.kube import KubeError, Kubectl
+    from .cluster.kube import KubeError, Kubectl, require_kind
     from .cluster.run import run_cluster
     from .fleet import FleetError, load as load_fleet
     from .presets import equal_quotas
@@ -275,7 +277,9 @@ def _cmd_cluster(args: argparse.Namespace) -> int:
         fleet, jobs = load_fleet(args.fleet), load_trace(args.trace)
         check_fits(jobs, fleet.max_gpus_per_node, fleet.max_gpus_by_model)
         shares = equal_quotas([j.team for j in jobs]) if args.quotas == "equal" else {}
-        doc = run_cluster(Kubectl(context=args.context), fleet, jobs, args.stack, shares, args.speedup,
+        kube = Kubectl(context=args.context)
+        require_kind(kube.current_context(), args.allow_any_context)
+        doc = run_cluster(kube, fleet, jobs, args.stack, shares, args.speedup,
                           timeout_s=args.timeout, trace_name=Path(args.trace).name,
                           log=lambda m: print(f"gsb: {m}", file=sys.stderr))
     except (FleetError, TraceError, KubeError, OSError, ValueError) as exc:
