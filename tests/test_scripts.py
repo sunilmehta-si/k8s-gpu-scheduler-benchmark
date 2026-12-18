@@ -36,3 +36,49 @@ class ScriptTests(unittest.TestCase):
         out = subprocess.run(["bash", "-c", probe], cwd=ROOT, capture_output=True, text=True,
                              env={"PATH": "/usr/bin:/bin", "KAI_VERSION": "9.9.9"})
         self.assertEqual(out.stdout.split()[0], "9.9.9")
+
+
+class KindContextTests(unittest.TestCase):
+    """The install scripts change the whole cluster; they must refuse one that is not kind."""
+
+    def installers(self):
+        return sorted(p for p in (ROOT / "scripts").glob("install-*.sh"))
+
+    def test_every_installer_checks_the_context_first(self):
+        for script in self.installers():
+            text = script.read_text()
+            with self.subTest(script=script.name):
+                if "require_kind_context" not in text:      # delegates to installers that check
+                    called = __import__("re").findall(r"(install-[\w-]+\.sh)", text.split("\n", 2)[2])
+                    self.assertTrue(called, "neither checks the context nor delegates")
+                    for name in called:
+                        self.assertIn("require_kind_context", (ROOT / "scripts" / name).read_text())
+                    continue
+                before = text.split("require_kind_context", 1)[0]
+                self.assertNotRegex(before, r"\b(kubectl|helm|\$GSB)\b.*(apply|upgrade|install)")
+
+    def run_installer(self, context, **env):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "calls"
+            for tool in ("kubectl", "helm"):
+                fake = Path(d) / tool
+                fake.write_text(f"#!/bin/sh\necho \"{tool} $*\" >> {log}\n"
+                                f"[ \"$1 $2\" = \"config current-context\" ] && echo {context}\nexit 0\n")
+                fake.chmod(0o755)
+            out = subprocess.run(["bash", "scripts/install-kueue.sh"], cwd=ROOT, capture_output=True, text=True,
+                                 env={"PATH": f"{d}:/usr/bin:/bin", **env})
+            return out, log.read_text() if log.exists() else ""
+
+    def test_refuses_a_real_cluster_and_changes_nothing(self):
+        out, calls = self.run_installer("gke_prod_europe-west4_main")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("not a kind cluster", out.stderr)
+        self.assertNotIn("apply", calls)
+
+    def test_installs_on_kind_or_when_overridden(self):
+        for context, env in (("kind-gsb", {}), ("test", {"GSB_ALLOW_ANY_CONTEXT": "1"})):
+            with self.subTest(context=context):
+                out, calls = self.run_installer(context, **env)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn("kubectl apply --server-side", calls)

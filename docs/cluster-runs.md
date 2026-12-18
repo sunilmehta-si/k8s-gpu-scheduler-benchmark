@@ -30,6 +30,11 @@ gsb compare model-kai.json cluster-kai.json
 
 Use a fresh cluster per stack: schedulers installed side by side would compete for the same pods.
 
+Both `gsb cluster run` and the install scripts refuse a kubectl context that is not a kind cluster (`kind-*`):
+they add fake GPU nodes and cluster-wide schedulers, which a real cluster would start using. For a throwaway test
+cluster that is not kind, pass `--allow-any-context` to `gsb cluster run` and set `GSB_ALLOW_ANY_CONTEXT=1` for the
+scripts.
+
 `gsb cluster run` creates the kwok GPU nodes, applies the stack's queues and quotas (retrying while admission
 webhooks start), submits each job at its arrival time divided by `--speedup`, waits until every pod has succeeded or
 `--timeout` passes, and collects each pod's node and its scheduled, started and finished times.
