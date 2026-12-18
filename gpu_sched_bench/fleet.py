@@ -1,11 +1,20 @@
 """A GPU fleet: pools of identical nodes. The same fleet drives the simulator and the kwok cluster."""
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 NAME = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+# Labels the kwok nodes get from the pool itself; a pool's own labels may not replace them, or the cluster's nodes
+# would differ from the fleet the model schedules on.
+RESERVED_LABELS = ("kubernetes.io/hostname", "kubernetes.io/os", "type", "gsb.io/pool", "nvidia.com/gpu.product",
+                   "nvidia.com/gpu.count")
+
+
+def _positive_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 class FleetError(ValueError):
@@ -71,19 +80,31 @@ def _pool(raw: dict, where: str) -> Pool:
     if not NAME.match(name):
         raise FleetError(f"{where}: name '{name}' must be a DNS label (lowercase letters, digits and '-').")
     for key in ("count", "gpus_per_node"):
-        if not isinstance(raw.get(key), int) or raw[key] < 1:
+        if not _positive_int(raw.get(key)):
+            raise FleetError(f"{where} ({name}): {key} must be a positive integer.")
+    for key in ("cpu", "memory_gib"):
+        if key in raw and not _positive_int(raw[key]):
             raise FleetError(f"{where} ({name}): {key} must be a positive integer.")
     price = raw.get("price_per_gpu_hour", 0.0)
-    if not isinstance(price, (int, float)) or price < 0:
+    if not isinstance(price, (int, float)) or isinstance(price, bool) or not math.isfinite(price) or price < 0:
         raise FleetError(f"{where} ({name}): price_per_gpu_hour must be a number >= 0.")
-    taints = tuple(raw.get("taints") or ())
+    labels = raw.get("labels") or {}
+    if not isinstance(labels, dict):
+        raise FleetError(f"{where} ({name}): labels must be a mapping.")
+    reserved = sorted(set(map(str, labels)) & set(RESERVED_LABELS))
+    if reserved:
+        raise FleetError(f"{where} ({name}): label(s) {', '.join(reserved)} are set from the pool and can't be overridden.")
+    taints = raw.get("taints") or []
+    if not isinstance(taints, list):
+        raise FleetError(f"{where} ({name}): taints must be a list.")
+    taints = tuple(taints)
     for t in taints:
         if not re.match(r"^[\w./-]+(=[\w./-]*)?:(NoSchedule|PreferNoSchedule|NoExecute)$", str(t)):
             raise FleetError(f"{where} ({name}): taint '{t}' must look like key=value:NoSchedule.")
     return Pool(name=name, count=raw["count"], gpus_per_node=raw["gpus_per_node"],
                 gpu_model=str(raw.get("gpu_model", Pool.gpu_model)), price_per_gpu_hour=float(price),
                 cpu=int(raw.get("cpu", Pool.cpu)), memory_gib=int(raw.get("memory_gib", Pool.memory_gib)),
-                labels={str(k): str(v) for k, v in (raw.get("labels") or {}).items()}, taints=taints)
+                labels={str(k): str(v) for k, v in labels.items()}, taints=taints)
 
 
 def parse(data: dict) -> Fleet:
