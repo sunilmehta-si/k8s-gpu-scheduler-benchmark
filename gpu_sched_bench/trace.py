@@ -66,6 +66,13 @@ def _job(raw: dict, line: int) -> Job:
         raise TraceError(f"{where} ({raw['id']}): arrival_s must be a number >= 0.")
     if not _number(raw["duration_s"]) or raw["duration_s"] <= 0:
         raise TraceError(f"{where} ({raw['id']}): duration_s must be a number > 0.")
+    if "priority" in raw and (not isinstance(raw["priority"], int) or isinstance(raw["priority"], bool)):
+        raise TraceError(f"{where} ({raw['id']}): priority must be an integer.")
+    if "gang" in raw and not isinstance(raw["gang"], bool):
+        raise TraceError(f"{where} ({raw['id']}): gang must be true or false.")
+    for key in ("id", "team", "model", "gpu_model"):
+        if key in raw and not isinstance(raw[key], str):
+            raise TraceError(f"{where}: {key} must be a string.")
     return Job(id=str(raw["id"]), arrival_s=float(raw["arrival_s"]), team=str(raw["team"]), kind=raw["kind"],
                replicas=raw["replicas"], gpus_per_replica=raw["gpus_per_replica"], duration_s=float(raw["duration_s"]),
                priority=int(raw.get("priority", 0)), gang=bool(raw.get("gang", False)), model=str(raw.get("model", "")),
