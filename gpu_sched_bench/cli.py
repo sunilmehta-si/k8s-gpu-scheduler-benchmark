@@ -8,6 +8,41 @@ from pathlib import Path
 from . import __version__
 
 
+def _finite(text: str) -> float:
+    import math
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a number") from None
+    if not math.isfinite(value):
+        raise argparse.ArgumentTypeError(f"must be a finite number, not {text}")
+    return value
+
+
+def positive(text: str) -> float:
+    """An argparse type for rates, windows and speedups: a finite number above zero."""
+    value = _finite(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number above 0, not {text}")
+    return value
+
+
+def non_negative(text: str) -> float:
+    """An argparse type for a timeout: a finite number, 0 or more (0: collect at once)."""
+    value = _finite(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"must be 0 or more, not {text}")
+    return value
+
+
+def share(text: str) -> float:
+    """An argparse type for a share of the fleet: above 0, at most 1."""
+    value = positive(text)
+    if value > 1:
+        raise argparse.ArgumentTypeError(f"must be at most 1, not {text}")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="gsb", description="Benchmark Kubernetes GPU schedulers on identical AI workload traces.")
     p.add_argument("--version", action="version", version=f"k8s-gpu-scheduler-benchmark {__version__}")
@@ -22,10 +57,10 @@ def _parser() -> argparse.ArgumentParser:
     tsub = tr.add_subparsers(dest="trace_command", required=True)
     g = tsub.add_parser("generate", help="Write a seeded synthetic trace (JSONL).")
     g.add_argument("--fleet", required=True, help="Fleet YAML; job sizes are capped to fit it.")
-    g.add_argument("--hours", type=float, default=8.0, help="Arrival window in hours (default: 8).")
-    g.add_argument("--rate", type=float, default=20.0, help="Mean job arrivals per hour (default: 20).")
+    g.add_argument("--hours", type=positive, default=8.0, help="Arrival window in hours (default: 8).")
+    g.add_argument("--rate", type=positive, default=20.0, help="Mean job arrivals per hour (default: 20).")
     g.add_argument("--seed", type=int, default=7, help="Random seed; the same seed gives the same trace (default: 7).")
-    g.add_argument("--max-job-share", type=float, default=0.5,
+    g.add_argument("--max-job-share", type=share, default=0.5,
                    help="Largest job as a share of the fleet's GPUs (default: 0.5).")
     g.add_argument("--pin-training", default="", metavar="GPU_MODEL",
                    help="Make training jobs require this GPU model, e.g. NVIDIA-H100-80GB-HBM3 (default: any).")
@@ -52,7 +87,7 @@ def _parser() -> argparse.ArgumentParser:
     mf.add_argument("--part", choices=("all", "setup", "jobs", "scheduler"), default="all",
                     help="setup: namespaces, priorities and queues; jobs: one Job per trace job; scheduler: the "
                          "scheduler configuration a tuned variant installs (default: all).")
-    mf.add_argument("--speedup", type=float, default=1.0, help="Divide job durations by this, e.g. 60 (default: 1).")
+    mf.add_argument("--speedup", type=positive, default=1.0, help="Divide job durations by this, e.g. 60 (default: 1).")
     mf.add_argument("--kube-version", default="v1.37.0",
                     help="Cluster version, for the image of a tuned variant's kube-scheduler (default: v1.37.0).")
     mf.add_argument("--quotas", choices=("equal", "none"), default="equal", help="Team quotas (default: equal).")
@@ -79,9 +114,9 @@ def _parser() -> argparse.ArgumentParser:
     sw = sub.add_parser("sweep", help="Compare stacks over many seeded traces: mean, stdev, min and max per metric.")
     sw.add_argument("--fleet", required=True, help="Fleet YAML file.")
     sw.add_argument("--seeds", default="1-10", help="Seeds as a range or list, e.g. 1-10 or 1,4,7 (default: 1-10).")
-    sw.add_argument("--rate", type=float, default=16.0, help="Mean job arrivals per hour (default: 16).")
+    sw.add_argument("--rate", type=positive, default=16.0, help="Mean job arrivals per hour (default: 16).")
     sw.add_argument("--rates", help="Several rates, e.g. 8,12,16,20: writes a load curve instead of one sweep.")
-    sw.add_argument("--hours", type=float, default=8.0, help="Arrival window in hours (default: 8).")
+    sw.add_argument("--hours", type=positive, default=8.0, help="Arrival window in hours (default: 8).")
     sw.add_argument("--stacks", default="default,kueue,volcano,kai", help="Comma-separated stacks (default: all).")
     sw.add_argument("--quotas", choices=("equal", "none"), default="equal", help="Team quotas (default: equal).")
     sw.add_argument("--output", "-o", help="Write the sweep JSON here instead of stdout.")
@@ -99,8 +134,8 @@ def _parser() -> argparse.ArgumentParser:
                          "such as volcano-binpack (scripts/install-<stack>.sh installs each).")
     cr.add_argument("--fleet", required=True, help="Fleet YAML file.")
     cr.add_argument("--trace", required=True, help="Trace JSONL file.")
-    cr.add_argument("--speedup", type=float, default=60.0, help="Trace seconds per wall second (default: 60).")
-    cr.add_argument("--timeout", type=float, default=1800.0, help="Give up waiting after this many wall seconds (default: 1800).")
+    cr.add_argument("--speedup", type=positive, default=60.0, help="Trace seconds per wall second (default: 60).")
+    cr.add_argument("--timeout", type=non_negative, default=1800.0, help="Give up waiting after this many wall seconds (default: 1800).")
     cr.add_argument("--quotas", choices=("equal", "none"), default="equal", help="Team quotas (default: equal).")
     cr.add_argument("--context", help="kubectl context (default: the current one). Must be a kind cluster (kind-*).")
     cr.add_argument("--allow-any-context", action="store_true",
@@ -226,7 +261,10 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
             raise ValueError(f"unknown stack(s) {', '.join(unknown)}; choose from {', '.join(STACKS)}")
         if args.rates:
             from .sweep import load_curve
-            rates = [float(r) for r in args.rates.split(",") if r.strip()]
+            try:
+                rates = [positive(r) for r in args.rates.split(",") if r.strip()]
+            except argparse.ArgumentTypeError as exc:
+                raise ValueError(f"--rates: {exc}") from None
             doc = load_curve(load_fleet(args.fleet), stacks, parse_seeds(args.seeds), rates, args.hours, args.quotas)
         else:
             doc = run_sweep(load_fleet(args.fleet), stacks, parse_seeds(args.seeds), args.rate, args.hours, args.quotas)
@@ -378,7 +416,7 @@ def _cmd_trace(args: argparse.Namespace) -> int:
                 print(text, end="")
             return 0
         jobs = trace_mod.load(args.trace)
-    except (FleetError, trace_mod.TraceError, OSError) as exc:
+    except (FleetError, trace_mod.TraceError, OSError, ValueError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
     print(trace_mod.stats(jobs, fleet))

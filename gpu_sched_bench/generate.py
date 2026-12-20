@@ -57,6 +57,12 @@ def _pick(rng: random.Random, options: tuple[tuple[int, float], ...]) -> int:
 
 
 def generate(spec: TraceSpec) -> list[Job]:
+    # A rate of 0 divided by zero; a negative rate walked time backwards and appended jobs until memory ran out, and an
+    # infinite rate or window never reached the end of the window either.
+    if not (math.isfinite(spec.jobs_per_hour) and spec.jobs_per_hour > 0):
+        raise ValueError(f"the arrival rate must be a positive number of jobs per hour, not {spec.jobs_per_hour}")
+    if not (math.isfinite(spec.hours) and spec.hours > 0):
+        raise ValueError(f"the arrival window must be a positive number of hours, not {spec.hours}")
     rng = random.Random(spec.seed)      # deterministic: same seed, same trace
     kinds = list(spec.shapes)
     kind_weights = [spec.shapes[k].weight for k in kinds]
