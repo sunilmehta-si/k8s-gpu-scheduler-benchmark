@@ -46,10 +46,11 @@ class ClusterRunTests(unittest.TestCase):
         self.assertEqual(doc["mode"], "cluster")
         stack = doc["stacks"]["kueue"]
         self.assertEqual(stack["jobs_finished"], 2)
-        self.assertEqual(stack["queue_wait"]["max_min"], 0.0)       # b was scheduled at its (compressed) arrival
-        self.assertEqual(stack["placements"], [                     # wall-clock seconds x60 back to trace seconds
-            {"job": "a", "replica": 0, "node": "n-000", "placed_s": 0.0, "start_s": 0.0, "end_s": 600.0},
-            {"job": "b", "replica": 0, "node": "n-001", "placed_s": 60.0, "start_s": 60.0, "end_s": 660.0}])
+        # b was scheduled in the second it arrived; a whole-second time is read as the middle of its second
+        self.assertEqual(stack["queue_wait"]["max_min"], 0.5)
+        self.assertEqual(stack["placements"], [                     # wall-clock seconds (+0.5) x60 back to trace seconds
+            {"job": "a", "replica": 0, "node": "n-000", "placed_s": 30.0, "start_s": 30.0, "end_s": 630.0},
+            {"job": "b", "replica": 0, "node": "n-001", "placed_s": 90.0, "start_s": 90.0, "end_s": 690.0}])
 
     def test_timeout_reports_what_finished(self):
         clock = Clock(0.0)
@@ -73,6 +74,55 @@ class ClusterRunTests(unittest.TestCase):
         self.assertLess(clock.t - ts("2026-10-15T00:00:00Z"), 5)
         self.assertIn("1/2 pods finished, 1 failed", logs)
         self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 1)
+
+
+class NodesReadyTests(unittest.TestCase):
+    """In run 50583459165 (default-binpack, repeat 15) the first notebook was scheduled 0.23 s after the kwok nodes were
+    created and went to an H100 node, which the GPU-packing profile never does once the L40S nodes can take pods."""
+
+    class SlowNodes(FakeKubectl):
+        """Nodes come up not Ready, with the lifecycle controller's not-ready taint, and turn Ready on the third look."""
+
+        def __init__(self, objects=None):
+            super().__init__(objects)
+            self.looks, self.events = 0, []
+
+        def apply(self, manifest_yaml, server_side=False):
+            self.events.append(sorted({d["kind"] for d in yaml.safe_load_all(manifest_yaml) if d}))
+            return super().apply(manifest_yaml, server_side)
+
+        def get_json(self, *args):
+            if args[0] != "nodes":
+                return super().get_json(*args)
+            self.looks += 1
+            self.events.append("look")
+            ready = self.looks >= 3
+            nodes = super().get_json("nodes")["items"]
+            for n in nodes:
+                n["status"]["conditions"] = [{"type": "Ready", "status": "True" if ready else "Unknown"}]
+                if not ready:
+                    n["spec"] = {**n["spec"], "taints": [*n["spec"]["taints"],
+                                                         {"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"}]}
+            return {"items": nodes}
+
+    def test_the_replay_starts_only_once_every_node_is_ready_and_untainted(self):
+        clock = Clock(0.0)
+        kube = self.SlowNodes()
+        run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        first_job = next(i for i, e in enumerate(kube.events) if e == ["Job"])
+        self.assertEqual(kube.looks, 3)
+        self.assertEqual(kube.events[:4], [["Node"], "look", "look", "look"])
+        self.assertGreater(first_job, 3)
+
+    def test_nodes_that_never_become_ready_stop_the_run(self):
+        from gpu_sched_bench.cluster.kube import KubeError
+        from gpu_sched_bench.cluster.run import wait_for_nodes
+        clock = Clock(0.0)
+        kube = FakeKubectl({"nodes": {"items": [{"metadata": {"name": "n-000"}, "spec": {"taints": []},
+                                                 "status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}})
+        with self.assertRaisesRegex(KubeError, "1 kwok node\\(s\\) not ready after 120s: n-001"):
+            wait_for_nodes(kube, FLEET, clock, clock.sleep)
+        self.assertGreaterEqual(clock.t, 120)
 
 
 class SetupRetryTests(unittest.TestCase):

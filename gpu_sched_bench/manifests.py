@@ -23,7 +23,10 @@ def priority_class(priority: int) -> str:
 
 
 def pod_template(job: Job, speedup: float, scheduler: str | None = None, labels: dict | None = None) -> dict:
-    delay = max(1, round(job.duration_s / speedup))
+    # In milliseconds: kwok reads the annotation with Go's time.ParseDuration (durationFrom.Get in kwok's
+    # pkg/utils/lifecycle/value_duration_from.go), so it need not be whole seconds. Rounded to whole seconds, a pod ran
+    # up to half a second too long or too short: up to 2.5 trace minutes at 300x, a third too long for a 452 s notebook.
+    delay = f"{max(1, round(job.duration_s / speedup * 1000))}ms"
     spec = {
         "restartPolicy": "Never",
         "priorityClassName": priority_class(job.priority),
@@ -44,8 +47,8 @@ def pod_template(job: Job, speedup: float, scheduler: str | None = None, labels:
             # pod-create and pod-ready, the stages before a pod runs, get no delay: their defaults (1 s plus up to 5 s
             # of jitter each) held every placed pod's GPUs idle for 5-25 trace minutes at 300x, which made every real
             # scheduler look slow.
-            "annotations": {"pod-complete.stage.kwok.x-k8s.io/delay": f"{delay}s",
-                            "pod-complete.stage.kwok.x-k8s.io/jitter-delay": f"{delay}s",
+            "annotations": {"pod-complete.stage.kwok.x-k8s.io/delay": delay,
+                            "pod-complete.stage.kwok.x-k8s.io/jitter-delay": delay,
                             **{f"{stage}.stage.kwok.x-k8s.io/{key}": "0s" for stage in ("pod-create", "pod-ready")
                                for key in ("delay", "jitter-delay")}},
         },

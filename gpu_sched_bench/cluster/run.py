@@ -11,7 +11,7 @@ from ..fleet import Fleet
 from ..trace import Job
 from .check import runtime_check
 from .kube import KubeError
-from .collect import collect
+from .collect import TIMESTAMP_RESOLUTION_S, collect
 from .replay import plan, replay
 from .result import to_result
 
@@ -29,6 +29,29 @@ def _apply_with_retry(kube, text: str, sleep, log, attempts: int = 6, wait_s: fl
             sleep(wait_s)
 
 
+def _schedulable(node: dict, taints: set[tuple[str, str]]) -> bool:
+    """Ready, and carrying only the taints the fleet gave it: a node kwok has not yet marked Ready can still carry the
+    node lifecycle controller's node.kubernetes.io/not-ready NoSchedule taint."""
+    ready = any(c.get("type") == "Ready" and c.get("status") == "True" for c in node.get("status", {}).get("conditions", []))
+    return ready and {(t.get("key"), t.get("effect")) for t in node.get("spec", {}).get("taints") or []} <= taints
+
+
+def wait_for_nodes(kube, fleet: Fleet, clock: Callable[[], float], sleep: Callable[[float], None],
+                   timeout_s: float = 120.0, poll_s: float = 1.0) -> None:
+    """Return once every kwok node can take pods. The replay used to start as soon as the nodes were created, so a pod
+    arriving in the first second could be scheduled while only some nodes were schedulable."""
+    taints = {m["metadata"]["name"]: {(t["key"], t["effect"]) for t in m["spec"]["taints"]} for m in kwok.node_manifests(fleet)}
+    deadline = clock() + timeout_s
+    while True:
+        nodes = {n["metadata"]["name"]: n for n in kube.get_json("nodes").get("items", [])}
+        waiting = sorted(name for name in taints if name not in nodes or not _schedulable(nodes[name], taints[name]))
+        if not waiting:
+            return
+        if clock() >= deadline:
+            raise KubeError(f"{len(waiting)} kwok node(s) not ready after {timeout_s:.0f}s: {', '.join(waiting[:5])}")
+        sleep(poll_s)
+
+
 def _ended(runs) -> int:
     return sum(1 for r in runs if r.finished_at is not None or r.phase == "Failed")
 
@@ -39,6 +62,8 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
                 log: Callable[[str], None] = lambda msg: None) -> dict:
     kube.apply(kwok.render(fleet))
     log(f"created {len(fleet.nodes)} kwok nodes ({fleet.total_gpus} GPUs)")
+    wait_for_nodes(kube, fleet, clock, sleep)
+    log("every kwok node is Ready")
     setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
     _apply_with_retry(kube, yaml.safe_dump_all(setup, sort_keys=False), sleep, log)
     log(f"applied {len(setup)} setup objects for {stack}")
@@ -60,7 +85,8 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
     check = runtime_check(jobs, runs, speedup)
     log(f"runtime check: {'ok' if check['ok'] else 'FAILED'} ({check.get('median_ratio', '-')}x expected over "
         f"{check['pods_checked']} pods, median start lag {check.get('median_start_lag_s', '-')} s) {check['reason']}".rstrip())
-    result = to_result(fleet, jobs, runs, stack, replay_start, speedup, collected_at=clock())
+    result = to_result(fleet, jobs, runs, stack, replay_start, speedup, collected_at=clock(),
+                       timestamp_resolution_s=TIMESTAMP_RESOLUTION_S)
     doc = results.document(fleet, jobs, shares, trace_name, "cluster")
     doc["speedup"] = speedup
     doc["runtime_check"] = check

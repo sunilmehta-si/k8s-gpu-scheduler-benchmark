@@ -8,6 +8,7 @@ the range and, when a stack's cost falls into separate groups, each group and ho
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from pathlib import Path
 
@@ -66,11 +67,28 @@ def record(run: str, data: dict) -> list[dict]:
     return rows
 
 
+_REPEAT = re.compile(r"^cluster-.+-r(\d+)$")
+
+
+def run_label(root: Path, path: Path) -> str:
+    """The run id, or `<run id>-r<n>` for repeat n > 1 of a dispatch that ran every stack several times: its artifacts
+    are cluster-<stack> for the first repeat and cluster-<stack>-r<n> for the others."""
+    parts = path.relative_to(root).parts
+    m = _REPEAT.match(parts[1]) if len(parts) > 2 else None
+    return f"{parts[0]}-r{int(m.group(1))}" if m and int(m.group(1)) > 1 else parts[0]
+
+
+def run_key(run: str) -> tuple:
+    """Run order: by run id, then by repeat (`123-r2` before `123-r10`)."""
+    rid, _, rep = run.partition("-r")
+    return (int(rid) if rid.isdigit() else 0, rid, int(rep) if rep.isdigit() else 1, run)
+
+
 def collect(root: Path) -> tuple[list[dict], list[str]]:
     """Read `<root>/<run id>/**/cluster-*.json`. Returns the rows and the files skipped for a failed runtime check."""
     rows, skipped = [], []
     for path in sorted(root.glob("*/**/cluster-*.json")):
-        run = path.relative_to(root).parts[0]
+        run = run_label(root, path)
         data = json.loads(path.read_text())
         if not data.get("runtime_check", {}).get("ok"):
             skipped.append(str(path))
@@ -78,8 +96,18 @@ def collect(root: Path) -> tuple[list[dict], list[str]]:
         rows += record(run, data)
     if not rows:
         raise ValueError(f"no passing cluster results under {root} (expected <run id>/**/cluster-*.json)")
-    rows.sort(key=lambda r: (int(r["run"]) if r["run"].isdigit() else 0, r["run"], r["stack"]))
+    rows.sort(key=lambda r: (run_key(r["run"]), r["stack"]))
     return rows, skipped
+
+
+def missing_stacks(rows: list[dict]) -> dict[str, list[str]]:
+    """Per run, the stacks that other runs have and it lacks: a failed job, or a result that failed its runtime check.
+    A stack's median then rests on fewer runs than the others', and the run-by-run table shows '-'."""
+    stacks = {r["stack"] for r in rows}
+    have: dict[str, set[str]] = {}
+    for r in rows:
+        have.setdefault(r["run"], set()).add(r["stack"])
+    return {run: sorted(stacks - got) for run, got in sorted(have.items(), key=lambda kv: run_key(kv[0])) if stacks - got}
 
 
 def _stats(values: list[float]) -> dict:
@@ -111,7 +139,7 @@ def summarise(rows: list[dict]) -> dict:
             "outcomes": [{"runs": len(g), "run_ids": [r["run"] for r in g], **{k: _stats([r[k] for r in g]) for k in METRICS}}
                          for g in outcomes(rs)],
         }
-    return {"runs": sorted({r["run"] for r in rows}, key=lambda x: (int(x) if x.isdigit() else 0, x)), "stacks": stacks}
+    return {"runs": sorted({r["run"] for r in rows}, key=run_key), "stacks": stacks}
 
 
 def build(rows: list[dict], source: str = "") -> dict:

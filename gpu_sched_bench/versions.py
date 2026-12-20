@@ -33,8 +33,12 @@ COMPONENTS = {
 }
 # Pins that are not releases to compare, and why. Every line in versions.env is in COMPONENTS or here, so a new pin
 # has to say which it is.
+_CHECKSUM = "the SHA-256 of what the scripts download for the pinned release; changes with it (docs/cluster-runs.md)"
+_COMMIT = "the commit the pinned release's tag points at, which the scripts fetch from; changes with it"
 NOT_COMPARED = {
     "KIND_NODE_IMAGE": "pinned by digest and chosen from the kind release's notes, which list the node images built for it",
+    "KWOK_COMMIT": _COMMIT, "KWOK_MANIFEST_SHA256": _CHECKSUM, "KAI_CHART_SHA256": _CHECKSUM,
+    "KUEUE_MANIFEST_SHA256": _CHECKSUM, "VOLCANO_COMMIT": _COMMIT, "VOLCANO_MANIFEST_SHA256": _CHECKSUM,
 }
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MIN_RELEASE_AGE_DAYS = 14
@@ -174,7 +178,12 @@ def node_image_listed(pins: dict[str, str], fetch_body: Callable[[str, str], str
     start, and fail in ways that look like the scheduler under test. The notes list every image as
     `kindest/node:<k8s>@sha256:<digest>`, so the check is that exact string."""
     fetch_body = fetch_body or github_release_body
-    return pins["KIND_NODE_IMAGE"] in fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
+    image = pins["KIND_NODE_IMAGE"]
+    # A substring test passed a pin with no digest at all (the tag is in every listed line) and a cut-off digest.
+    if not re.fullmatch(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}", image):
+        return False
+    body = fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
+    return re.search(re.escape(image) + r"(?![0-9a-f])", body) is not None
 
 
 def report(pins: dict[str, str], fetch: Callable[[str], Release] | None = None,

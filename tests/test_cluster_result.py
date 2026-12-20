@@ -60,3 +60,23 @@ class ClusterResultTests(unittest.TestCase):
         self.assertEqual(r.records["a"].nodes, [None])
         self.assertEqual(metrics.cost(r)["stranded"], 0)
         self.assertEqual(r.unfinished, ["a"])
+
+    def test_whole_second_pod_times_are_read_as_the_middle_of_their_second(self):
+        # As the API server reports them: cut to whole seconds, while the replay started at .7 of a second. Read
+        # as written, the job below was placed 2 trace minutes before it arrived and waited -2 minutes.
+        start = 1_000_000.7
+        jobs = [Job("a", 0, "red", "notebook", 1, 1, 600)]
+        pod = PodRun("a", "a-0", "n-000", 1_000_000.0, 1_000_000.0, 1_000_010.0, "Succeeded")
+        self.assertLess((pod.scheduled_at - start) * SPEED, 0)                # read as written: before it arrived
+        raw = to_result(FLEET, jobs, [pod], "kai", start, SPEED)
+        self.assertAlmostEqual(raw.records["a"].placed_at[0], 0.0, places=6)   # never placed before its arrival
+        r = to_result(FLEET, jobs, [pod], "kai", start, SPEED, timestamp_resolution_s=1.0)
+        self.assertAlmostEqual(r.records["a"].placed_at[0], 0.0, places=6)     # never before its arrival
+        self.assertAlmostEqual(r.records["a"].wait, 0.0, places=6)
+        self.assertAlmostEqual(r.records["a"].end, (10.5 - 0.7) * SPEED, places=6)   # the middle of the second
+        self.assertGreaterEqual(metrics.core(r)["queue_wait"]["p50_min"], 0)
+
+    def test_a_real_cluster_run_reads_pod_times_as_whole_seconds(self):
+        from gpu_sched_bench.cluster import collect, run
+        self.assertEqual(collect.TIMESTAMP_RESOLUTION_S, 1.0)
+        self.assertIn("timestamp_resolution_s=TIMESTAMP_RESOLUTION_S", (run.__file__ and open(run.__file__).read()))

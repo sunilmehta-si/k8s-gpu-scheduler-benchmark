@@ -62,4 +62,9 @@ class FakeKubectl:
         return ""
 
     def get_json(self, *args: str) -> dict:
+        if args[0] == "nodes" and "nodes" not in self.objects:     # applied nodes are Ready at once
+            import yaml
+            nodes = [d for chunk in self.applied for d in yaml.safe_load_all(chunk) if isinstance(d, dict) and d.get("kind") == "Node"]
+            return {"items": [{**n, "status": {**n.get("status", {}), "conditions": [{"type": "Ready", "status": "True"}]}}
+                              for n in nodes]}
         return self.objects.get(args[0], {"items": []})

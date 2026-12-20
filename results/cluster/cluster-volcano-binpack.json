@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "tool_version": "0.5.0",
+  "tool_version": "0.6.0",
   "mode": "cluster",
   "fleet": {
     "name": "lab-32",
@@ -39,108 +39,108 @@
         "name": "volcano-binpack",
         "source": "cluster"
       },
-      "makespan_h": 7.35,
+      "makespan_h": 7.04,
       "jobs": 12,
       "jobs_finished": 12,
       "deadlocked": false,
-      "utilisation": 0.4385,
-      "useful_utilisation": 0.4385,
+      "utilisation": 0.4514,
+      "useful_utilisation": 0.4514,
       "stranded_gpu_h": 0.0,
       "preempted_gpu_h": 0.0,
       "queue_wait": {
         "jobs": 12,
-        "p50_min": 4.7,
-        "p95_min": 79.9,
-        "max_min": 79.9
+        "p50_min": 10.4,
+        "p95_min": 80.6,
+        "max_min": 80.6
       },
       "queue_wait_by_kind": {
         "finetune": {
           "jobs": 3,
-          "p50_min": 3.6,
-          "p95_min": 5.5,
-          "max_min": 5.5
+          "p50_min": 9.3,
+          "p95_min": 11.2,
+          "max_min": 11.2
         },
         "inference": {
           "jobs": 2,
-          "p50_min": 3.2,
-          "p95_min": 5.5,
-          "max_min": 5.5
+          "p50_min": 8.9,
+          "p95_min": 11.2,
+          "max_min": 11.2
         },
         "notebook": {
           "jobs": 6,
-          "p50_min": 4.7,
-          "p95_min": 5.7,
-          "max_min": 5.7
+          "p50_min": 10.4,
+          "p95_min": 11.4,
+          "max_min": 11.4
         },
         "training": {
           "jobs": 1,
-          "p50_min": 79.9,
-          "p95_min": 79.9,
-          "max_min": 79.9
+          "p50_min": 80.6,
+          "p95_min": 80.6,
+          "max_min": 80.6
         }
       },
       "fragmentation": {
-        "idle_while_waiting_gpu_h": 25.1,
-        "stranded_by_size": 0.3382,
-        "scattered_free": 0.2402,
-        "partial_nodes": 0.3737
+        "idle_while_waiting_gpu_h": 31.4,
+        "stranded_by_size": 0.1979,
+        "scattered_free": 0.1278,
+        "partial_nodes": 0.2041
       },
       "fairness": {
-        "jain_service": 0.9991,
+        "jain_service": 0.9936,
         "jain_served_share": 1.0,
         "teams": {
           "platform": {
             "jobs": 4,
             "requested_gpu_h": 6.1,
-            "service": 0.8813,
+            "service": 0.7563,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 4.6,
-            "p95_min": 5.5,
-            "max_min": 5.5
+            "p50_min": 10.3,
+            "p95_min": 11.2,
+            "max_min": 11.2
           },
           "product": {
             "jobs": 5,
             "requested_gpu_h": 95.8,
-            "service": 0.911,
+            "service": 0.8768,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 3.6,
-            "p95_min": 79.9,
-            "max_min": 79.9
+            "p50_min": 9.3,
+            "p95_min": 80.6,
+            "max_min": 80.6
           },
           "research": {
             "jobs": 3,
             "requested_gpu_h": 1.7,
-            "service": 0.8468,
+            "service": 0.7324,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 4.8,
-            "p95_min": 5.7,
-            "max_min": 5.7
+            "p50_min": 10.5,
+            "p95_min": 11.4,
+            "max_min": 11.4
           }
         }
       },
       "cost": {
-        "total": 410.03,
-        "idle": 218.86,
+        "total": 392.43,
+        "idle": 203.77,
         "stranded": 0.0,
         "preempted_work": 0.0,
-        "per_useful_gpu_h": 3.974,
+        "per_useful_gpu_h": 3.86,
         "by_team": {
-          "platform": 6.08,
-          "product": 183.33,
-          "research": 1.75
+          "platform": 5.92,
+          "product": 181.17,
+          "research": 1.58
         },
         "by_model": {
           "mixtral-8x22b": 100.0,
-          "embed-api": 36.67,
+          "embed-api": 36.17,
           "llama-8b-lora": 23.33,
-          "embedder": 23.33,
-          "notebook": 4.17,
+          "embedder": 21.67,
+          "notebook": 3.83,
           "qwen-14b-lora": 3.67
         }
       },
@@ -148,138 +148,138 @@
         {
           "job": "finetune-00002",
           "replica": 0,
-          "node": "h100-001",
-          "placed_s": 693.6,
-          "start_s": 693.6,
-          "end_s": 4893.6
+          "node": "h100-000",
+          "placed_s": 1035.8,
+          "start_s": 1035.8,
+          "end_s": 5235.8
         },
         {
           "job": "finetune-00008",
           "replica": 0,
-          "node": "h100-000",
-          "placed_s": 2493.6,
-          "start_s": 2493.6,
-          "end_s": 6693.6
+          "node": "h100-001",
+          "placed_s": 2835.8,
+          "start_s": 2835.8,
+          "end_s": 6735.8
         },
         {
           "job": "finetune-00009",
           "replica": 0,
-          "node": "l40s-002",
-          "placed_s": 2793.6,
-          "start_s": 2793.6,
-          "end_s": 9393.6
+          "node": "l40s-000",
+          "placed_s": 3135.8,
+          "start_s": 3135.8,
+          "end_s": 9735.8
         },
         {
           "job": "inference-00006",
           "replica": 0,
-          "node": "l40s-002",
-          "placed_s": 1893.6,
-          "start_s": 1893.6,
-          "end_s": 25293.6
+          "node": "l40s-001",
+          "placed_s": 2235.8,
+          "start_s": 2235.8,
+          "end_s": 25335.8
         },
         {
           "job": "inference-00006",
           "replica": 1,
-          "node": "l40s-002",
-          "placed_s": 1893.6,
-          "start_s": 1893.6,
-          "end_s": 25293.6
+          "node": "l40s-001",
+          "placed_s": 2235.8,
+          "start_s": 2235.8,
+          "end_s": 25335.8
         },
         {
           "job": "inference-00010",
           "replica": 0,
-          "node": "l40s-000",
-          "placed_s": 2793.6,
-          "start_s": 2793.6,
-          "end_s": 24093.6
+          "node": "l40s-001",
+          "placed_s": 3135.8,
+          "start_s": 3135.8,
+          "end_s": 24135.8
         },
         {
           "job": "inference-00010",
           "replica": 1,
-          "node": "l40s-000",
-          "placed_s": 2793.6,
-          "start_s": 2793.6,
-          "end_s": 24093.6
+          "node": "l40s-001",
+          "placed_s": 3135.8,
+          "start_s": 3135.8,
+          "end_s": 24135.8
         },
         {
           "job": "inference-00010",
           "replica": 2,
-          "node": "l40s-000",
-          "placed_s": 2793.6,
-          "start_s": 2793.6,
-          "end_s": 24093.6
+          "node": "l40s-003",
+          "placed_s": 3135.8,
+          "start_s": 3135.8,
+          "end_s": 24135.8
         },
         {
           "job": "inference-00010",
           "replica": 3,
           "node": "l40s-003",
-          "placed_s": 2793.6,
-          "start_s": 2793.6,
-          "end_s": 24093.6
+          "placed_s": 3135.8,
+          "start_s": 3135.8,
+          "end_s": 24135.8
         },
         {
           "job": "notebook-00001",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 393.6,
-          "start_s": 393.6,
-          "end_s": 2793.6
+          "placed_s": 735.8,
+          "start_s": 735.8,
+          "end_s": 2835.8
         },
         {
           "job": "notebook-00003",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 993.6,
-          "start_s": 993.6,
-          "end_s": 2793.6
+          "placed_s": 1335.8,
+          "start_s": 1335.8,
+          "end_s": 2835.8
         },
         {
           "job": "notebook-00004",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 1593.6,
-          "start_s": 1593.6,
-          "end_s": 4593.6
+          "placed_s": 1935.8,
+          "start_s": 1935.8,
+          "end_s": 4635.8
         },
         {
           "job": "notebook-00005",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 1893.6,
-          "start_s": 1893.6,
-          "end_s": 2793.6
+          "placed_s": 2235.8,
+          "start_s": 2235.8,
+          "end_s": 3135.8
         },
         {
           "job": "notebook-00011",
           "replica": 0,
-          "node": "l40s-003",
-          "placed_s": 3393.6,
-          "start_s": 3393.6,
-          "end_s": 9693.6
+          "node": "l40s-000",
+          "placed_s": 3735.8,
+          "start_s": 3735.8,
+          "end_s": 10035.8
         },
         {
           "job": "notebook-00012",
           "replica": 0,
           "node": "l40s-003",
-          "placed_s": 3693.6,
-          "start_s": 3693.6,
-          "end_s": 4293.6
+          "placed_s": 4035.8,
+          "start_s": 4035.8,
+          "end_s": 4335.8
         },
         {
           "job": "training-00007",
           "replica": 0,
-          "node": "h100-001",
-          "placed_s": 6993.6,
-          "start_s": 6993.6,
-          "end_s": 15993.6
+          "node": "h100-000",
+          "placed_s": 7035.8,
+          "start_s": 7035.8,
+          "end_s": 16035.8
         },
         {
           "job": "training-00007",
           "replica": 1,
-          "node": "h100-000",
-          "placed_s": 6993.6,
-          "start_s": 6993.6,
-          "end_s": 15993.6
+          "node": "h100-001",
+          "placed_s": 7035.8,
+          "start_s": 7035.8,
+          "end_s": 16035.8
         }
       ]
     }
@@ -287,9 +287,9 @@
   "speedup": 300.0,
   "runtime_check": {
     "pods_checked": 17,
-    "median_ratio": 1.0,
-    "min_ratio": 1.0,
-    "max_ratio": 1.0,
+    "median_ratio": 0.984,
+    "min_ratio": 0.664,
+    "max_ratio": 0.993,
     "median_start_lag_s": 0.0,
     "max_start_lag_s": 0.0,
     "ok": true,

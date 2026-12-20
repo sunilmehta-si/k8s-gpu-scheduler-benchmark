@@ -1,7 +1,9 @@
 """Turn collected pod runs into the simulator's Result, so a cluster run is measured by exactly the same metrics code.
 
 Wall-clock times are mapped back to trace time: (t - replay_start) * speedup + first arrival. The run ends when its last
-pod finished, or at collection if a pod never did. A gang job's start
+pod finished, or at collection if a pod never did. Kubernetes writes pod times in whole seconds, cut down from the
+real time, while the replay starts at a fractional second; each pod time is therefore read as the middle of its second,
+and a pod is never placed before its job arrived. A gang job's start
 is when its last pod started, and its earlier pods count as stranded until then, as in the model. Preemptions are
 not visible from final pod state, so preempted work is reported as 0 for cluster runs.
 """
@@ -14,11 +16,17 @@ from .collect import PodRun
 
 
 def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, replay_start: float, speedup: float,
-              collected_at: float | None = None) -> Result:
+              collected_at: float | None = None, timestamp_resolution_s: float = 0.0) -> Result:
+    """`timestamp_resolution_s` is how coarse the pod times are: 1.0 for a real API server, 0 for exact times."""
     t_first = min((j.arrival_s for j in jobs), default=0.0)
 
     def trace_time(t: float | None) -> float | None:
         return None if t is None else (t - replay_start) * speedup + t_first
+
+    def pod_time(t: float | None) -> float | None:
+        # A whole-second time stands for any moment in that second. Unread, every pod time came out up to a second
+        # early (up to 5 trace minutes at a speedup of 300), and pods were placed before their jobs arrived.
+        return None if t is None else trace_time(t + timestamp_resolution_s / 2)
 
     by_job: dict[str, list[PodRun]] = {}
     for r in runs:
@@ -34,9 +42,13 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
             if pod.node is None or pod.scheduled_at is None:
                 continue
             rec.nodes[i] = pod.node
-            rec.placed_at[i] = trace_time(pod.scheduled_at)
-            rec.replica_start[i] = trace_time(pod.started_at)
-            rec.replica_end[i] = trace_time(pod.finished_at)
+            placed = max(pod_time(pod.scheduled_at), job.arrival_s)
+            start = pod_time(pod.started_at)
+            start = None if start is None else max(start, placed)
+            end = pod_time(pod.finished_at)
+            rec.placed_at[i] = placed
+            rec.replica_start[i] = start
+            rec.replica_end[i] = None if end is None else max(end, start if start is not None else placed)
         if job.gang and None not in rec.replica_start:
             whole = max(rec.replica_start)          # the gang works once its last pod runs
             rec.replica_start = [whole] * n

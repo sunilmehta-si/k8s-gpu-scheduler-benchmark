@@ -52,3 +52,56 @@ class CommittedSweepAndChartTests(unittest.TestCase):
         for name, title in titles.items():
             data = json.loads((ROOT / f"results/{name}.json").read_text())
             self.assertEqual((ROOT / f"results/{name}.svg").read_text(), svg(data, title), f"results/{name}.svg is stale")
+
+
+class ReadmeSimulationClaimsTests(unittest.TestCase):
+    """The README's simulation numbers, each read from the committed results (or the ablation they name)."""
+
+    README = " ".join((ROOT / "README.md").read_text().split())
+
+    def stacks(self, name):
+        return json.loads((ROOT / f"results/{name}.json").read_text())["stacks"]
+
+    def test_fleet_scale_saving_from_gpu_bin_packing(self):
+        mean = {s: v["cost_per_useful_gpu_h"]["mean"]
+                for s, v in json.loads((ROOT / "results/sweep-mixed-256-tuned.json").read_text())["summary"].items()}
+        f = lambda s: f"${mean[s]:.2f}"   # noqa: E731
+        self.assertIn(f"from {f('default')} to {f('default-binpack')} for the default scheduler, {f('kueue')} to "
+                      f"{f('kueue-binpack')} for Kueue and {f('volcano')} to {f('volcano-binpack')} for Volcano, which "
+                      f"matches KAI's {f('kai')}", self.README)
+        self.assertEqual(f("volcano-binpack"), f("kai"))
+
+    def test_spreading_gpu_pods_is_what_hurts(self):
+        from gpu_sched_bench.ablate import run_ablation
+        s = run_ablation(load_fleet(ROOT / "fleets/mixed-256.yaml"), load_trace(ROOT / "traces/mixed-256-8h.jsonl"))["stacks"]
+        self.assertEqual(s["1 default"]["makespan_h"], s["binpack only"]["makespan_h"])     # random == bin-packing
+        self.assertIn(f"placing pods on the node with the most free GPUs takes {s['GPU spread only']['makespan_h']:.1f} h; "
+                      f"random placement and bin-packing both finish in {s['1 default']['makespan_h']:.1f} h", self.README)
+
+    def test_preemption_numbers(self):
+        lab = self.stacks("lab-32")
+        for stack, st in lab.items():
+            wait = st["queue_wait_by_kind"]["notebook"]["p95_min"]
+            with self.subTest(stack=stack):
+                if st["policy"]["priority_preemption"] == "none":
+                    self.assertEqual(stack, "volcano")
+                    self.assertIn(f"Volcano's default doesn't preempt, and notebooks wait {wait:.0f} min", self.README)
+                else:
+                    self.assertEqual(wait, 0.0)
+        self.assertIn(f"KAI's reclaim cost {self.stacks('mixed-256')['kai']['preempted_gpu_h']:.0f} GPU-hours of training "
+                      "progress on the 256-GPU fleet", self.README)
+
+    def test_data_centre_scale_numbers(self):
+        dc = self.stacks("dc-1024")
+        self.assertEqual(len({(s["makespan_h"], s["cost"]["per_useful_gpu_h"]) for s in dc.values()}), 1)
+        self.assertIn(f"every stack finishes in {dc['kai']['makespan_h']:.1f} h at ${dc['kai']['cost']['per_useful_gpu_h']:.2f} "
+                      "per useful GPU-hour", self.README)
+        p95 = {s: f"{v['queue_wait']['p95_min']:.0f}" for s, v in dc.items()}
+        self.assertIn(f"({p95['kai']} min with KAI, {p95['kueue']} with Kueue, {p95['default']} with the default scheduler, "
+                      f"{p95['volcano']} with Volcano)", self.README)
+        self.assertEqual(sorted(p95, key=lambda s: dc[s]["queue_wait"]["p95_min"]), ["kai", "kueue", "default", "volcano"])
+        self.assertIn(f"the {dc['default']['stranded_gpu_h']:.0f} GPU-hours the default scheduler strands", self.README)
+        partial = {s: v["fragmentation"]["partial_nodes"] for s, v in dc.items()}
+        self.assertEqual(round(100 * partial["default"]), round(100 * partial["kueue"]))
+        self.assertIn(f"{100 * partial['kai']:.1f}% of nodes partly used with KAI against {100 * partial['default']:.0f}% "
+                      "with the default scheduler and Kueue", self.README)

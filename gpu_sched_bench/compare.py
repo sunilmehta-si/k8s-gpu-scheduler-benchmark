@@ -59,7 +59,8 @@ def compare(model: dict, cluster: dict) -> str:
             m, c = _get(model["stacks"][s], path), _get(cluster["stacks"][s], path)
             diff = "-"
             if isinstance(m, (int, float)) and isinstance(c, (int, float)) and m:
-                diff = f"{(c - m) / abs(m):+.0%}"
+                pct = round(100 * (c - m) / abs(m))       # a tiny change rounds to 0%, not -0% or +0%
+                diff = f"{pct:+d}%" if pct else "0%"
             cells += ["-" if m is None else fmt(m, model["stacks"][s]), "-" if c is None else fmt(c, cluster["stacks"][s]), diff]
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
     for st in stacks:

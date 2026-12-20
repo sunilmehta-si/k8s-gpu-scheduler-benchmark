@@ -44,6 +44,65 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(step["run"], 'gsb versions -o "$GITHUB_STEP_SUMMARY"')      # not --strict
         self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
 
+    def test_a_dispatch_can_repeat_every_stack_and_gsb_repeats_reads_each_repeat_as_a_run(self):
+        import subprocess
+        import tempfile
+
+        from gpu_sched_bench import repeats
+        flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        self.assertEqual(flow[True]["workflow_dispatch"]["inputs"]["repeats"]["default"], 1)
+        run = flow["jobs"]["run"]
+        self.assertEqual(run["needs"], "plan")
+        self.assertEqual(run["strategy"]["matrix"]["repeat"], "${{ fromJSON(needs.plan.outputs.repeats) }}")
+        self.assertEqual(len(run["strategy"]["matrix"]["stack"]) * 30, 210)        # under GitHub's 256-job matrix limit
+        plan = flow["jobs"]["plan"]["steps"][0]["run"]
+        for given, out in (("1", "[1]"), ("3", "[1,2,3]"), ("30", "[" + ",".join(map(str, range(1, 31))) + "]"),
+                           ("0", None), ("31", None), ("2.5", None), ("x", None)):
+            with self.subTest(repeats=given), tempfile.NamedTemporaryFile("r") as f:
+                proc = subprocess.run(["bash", "-c", plan], env={"REPEATS": given, "GITHUB_OUTPUT": f.name,
+                                                                 "PATH": "/usr/bin:/bin"}, capture_output=True)
+                self.assertEqual(proc.returncode == 0, out is not None, proc.stdout)
+                if out:
+                    self.assertEqual(f.read().strip(), f"repeats={out}")
+        upload = next(s for s in run["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+        name = upload["with"]["name"]
+        self.assertEqual(name, "cluster-${{ matrix.stack }}${{ matrix.repeat > 1 && format('-r{0}', matrix.repeat) || '' }}")
+        root = Path("/runs")
+        self.assertEqual(repeats.run_label(root, root / "9/cluster-kai/cluster-kai.json"), "9")
+        self.assertEqual(repeats.run_label(root, root / "9/cluster-kai-r7/cluster-kai.json"), "9-r7")
+
+    def test_the_evidence_keeps_the_log_of_every_scheduler_under_test(self):
+        # The gsb-binpack scheduler (default-binpack, kueue-binpack) and the default kube-scheduler, a static pod, had no
+        # log in any run's evidence: the step kept only Deployments named sched, manager or controller.
+        import subprocess
+        import tempfile
+
+        from gpu_sched_bench.manifests import BINPACK_SCHEDULER
+        step = next(s for s in yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())["jobs"]["run"]["steps"]
+                    if s.get("name") == "Keep the raw evidence")
+        deploys = {"kube-system": ["coredns", "kwok-controller", BINPACK_SCHEDULER], "kueue-system": ["kueue-controller-manager"],
+                   "volcano-system": ["volcano-scheduler", "volcano-controllers"], "kai-scheduler": ["kai-scheduler-default"]}
+        cases = "\n".join(f'  "{ns} get") printf "deployment.apps/%s\\n" {" ".join(names)} ;;' for ns, names in deploys.items())
+        kubectl = f"""#!/bin/bash
+args="$*"
+case "$2 $3" in
+{cases}
+esac
+case "$args" in *" logs "*) echo "log of $args" ;; esac
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "bin").mkdir()
+            Path(tmp, "bin/kubectl").write_text(kubectl)
+            Path(tmp, "bin/kubectl").chmod(0o755)
+            env = {"PATH": f"{tmp}/bin:/usr/bin:/bin", "STACK": "default-binpack"}
+            subprocess.run(["bash", "-c", step["run"]], cwd=tmp, env=env, check=True, capture_output=True)
+            kept = sorted(p.name for p in Path(tmp, "evidence").glob("*.log"))
+        for log in (f"kube-system-{BINPACK_SCHEDULER}.log", "kube-system-kube-scheduler.log", "kube-system-kwok-controller.log",
+                    "kueue-system-kueue-controller-manager.log", "volcano-system-volcano-scheduler.log",
+                    "kai-scheduler-kai-scheduler-default.log"):
+            self.assertIn(log, kept)
+        self.assertNotIn("kube-system-coredns.log", kept)
+
     def test_the_cluster_runner_is_pinned_not_latest(self):
         flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
         for name, job in flow["jobs"].items():

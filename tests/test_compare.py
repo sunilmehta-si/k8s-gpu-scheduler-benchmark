@@ -39,6 +39,13 @@ class CompareTests(unittest.TestCase):
         table = lines[lines.index("### Per job: kai") + 4:]
         self.assertEqual(table, ["| a | 0.00 | 0.50 | +0.50 | h100 | h100 |", "| b | 1.00 | 1.00 | +0.00 | l40s | h100 |"])
 
+    def test_a_difference_that_rounds_to_nothing_reads_0_percent(self):
+        # results/cluster/README.md showed "-0%" for 100.0% against 99.9%
+        for factor, cell in ((0.999, "| 0% |"), (1.001, "| 0% |"), (0.99, "| -1% |"), (1.0, "| 0% |")):
+            with self.subTest(factor=factor):
+                row = next(r for r in compare(MODEL, cluster_from(MODEL, factor)).splitlines() if r.startswith("| Makespan"))
+                self.assertTrue(row.endswith(cell), row)
+
     def test_failed_runtime_check_is_called_out(self):
         self.assertIn("Warning", compare(MODEL, cluster_from(MODEL, ok=False)))
 

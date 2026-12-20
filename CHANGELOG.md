@@ -5,21 +5,49 @@
 ### Fixed
 - A cluster run's time to finish was when gsb collected the pods, up to a 5-second poll after the last pod finished:
   up to 25 trace minutes at a speedup of 300, with every GPU billed as idle meanwhile. It is now when the last pod
-  finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; in the
-  committed runs their last pods finished within 1.5% of the model, and the docs now say so. The recorded results are
-  unchanged: every run had the same delay, so the stacks still compare, but their times and costs are a little high.
+  finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; it was
+  mostly this delay, and with it fixed they finish within 2% of the model.
 - A pod with a node but no scheduled time made the cost metrics raise a TypeError; it now counts as not placed.
 - `gsb cluster run` waited until `--timeout` after a pod failed, though the Jobs never replace one. It stops once
   every pod has ended.
 - Traces accepted NaN and Infinity as times and `"gang": "false"` as a gang; fleets accepted `count: true`, a NaN price
   and labels that replaced a node's GPU model on the cluster. Both files are now type-checked.
+- Pod times are whole seconds, and a cluster run read each as the start of its second: at a speedup of 300, up to
+  5 trace minutes early. Committed runs placed pods up to 4.4 trace minutes before they arrived and had negative
+  median queue waits. A whole-second time now reads as the middle of its second, and no pod is placed before it
+  arrives or starts before it is placed.
+- kwok ran each pod for its duration rounded to whole wall seconds: at a speedup of 300 a 452 s notebook ran 600 trace
+  seconds. The delay is now given in milliseconds.
+- `gsb cluster run` started the replay as soon as it created the kwok nodes, so an early pod could be scheduled while
+  some nodes still had the not-ready taint; in one run the GPU-packing profile put the first notebook on an H100
+  node. It now waits until every node is Ready and carries only its own taints.
+- A negative trace rate made `gsb trace generate` loop until it ran out of memory, and NaN or infinite rates, hours
+  and speedups hung or crashed it. Rates, hours, speedups and job shares must now be finite and above zero (the
+  cluster timeout may be 0).
+- `gsb versions` passed a node image pin that held only part of its digest, or a tag with no digest. A pin now needs
+  the whole `@sha256:` digest.
+
+### Added
+- The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`
+  reads each repeat as a run. `GSB_BRANCH` makes `scripts/fetch-cluster-runs.sh` fetch a branch's runs.
+- `gsb repeats` warns when a run lacks a stack the other runs have.
 
 ### Security
 - `gsb cluster run` and `scripts/install-<stack>.sh` acted on kubectl's current context, whatever it was, creating
   fake GPU nodes and cluster-wide schedulers. They now refuse a context that is not `kind-*`, unless told otherwise
   (`--allow-any-context`, `GSB_ALLOW_ANY_CONTEXT=1`).
+- The cluster scripts applied the kwok, Kueue and Volcano manifests and the KAI chart from the network as they were.
+  Each is now checked against a SHA-256 in `cluster/versions.env` (kwok and Volcano by commit, too) before it is used.
 
 ### Changed
+- The real-scheduler numbers in the README, the docs and `results/cluster/` now come from 30 repeats of every stack in
+  one dispatch (run 50587729548) with the harness fixes above, replacing the 30 runs on `main` from 16 October to 12
+  November. Times to finish fell by 0.0 to 0.4 h. Kueue as installed costs $5.18 per useful GPU-hour in 24 of 30 runs
+  and $3.73 in 6 (was $5.21 in 21 and $3.98 in 9), and Kueue configured to bin-pack GPUs $3.75 (was $3.98): 28% less,
+  not 23%. KAI costs $3.78 (was $3.97), the default scheduler $5.07 in 27 runs (was $5.23 in 22) and Volcano $5.22 in
+  22 (was $5.33 in 21). The GPU-packing stacks' cost now moves by 3% to 10% between runs, not at most 4%; the default
+  scheduler's GPU profile, which has no gang admission, costs $4.37 (was $4.19) because one training pod holds an
+  H100 node while it waits for the other. `results/cluster/` holds repeat 2, which shows each stack's usual outcome.
 - The tests also run on Python 3.14 and 3.15.
 
 ## [0.6.0] - 2026-12-03

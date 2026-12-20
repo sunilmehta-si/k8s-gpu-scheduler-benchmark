@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "tool_version": "0.5.0",
+  "tool_version": "0.6.0",
   "mode": "cluster",
   "fleet": {
     "name": "lab-32",
@@ -39,109 +39,109 @@
         "name": "kai",
         "source": "cluster"
       },
-      "makespan_h": 7.32,
+      "makespan_h": 7.0,
       "jobs": 12,
       "jobs_finished": 12,
       "deadlocked": false,
-      "utilisation": 0.4404,
-      "useful_utilisation": 0.4404,
-      "stranded_gpu_h": 0.0,
+      "utilisation": 0.4706,
+      "useful_utilisation": 0.4646,
+      "stranded_gpu_h": 1.3,
       "preempted_gpu_h": 0.0,
       "queue_wait": {
         "jobs": 12,
-        "p50_min": 2.8,
-        "p95_min": 79.5,
-        "max_min": 79.5
+        "p50_min": 2.3,
+        "p95_min": 78.6,
+        "max_min": 78.6
       },
       "queue_wait_by_kind": {
         "finetune": {
           "jobs": 3,
-          "p50_min": 1.8,
-          "p95_min": 3.3,
-          "max_min": 3.3
+          "p50_min": 0.8,
+          "p95_min": 2.3,
+          "max_min": 2.3
         },
         "inference": {
           "jobs": 2,
-          "p50_min": 2.8,
-          "p95_min": 5.1,
-          "max_min": 5.1
+          "p50_min": 1.8,
+          "p95_min": 14.2,
+          "max_min": 14.2
         },
         "notebook": {
           "jobs": 6,
-          "p50_min": 1.9,
-          "p95_min": 4.4,
-          "max_min": 4.4
+          "p50_min": 3.2,
+          "p95_min": 3.9,
+          "max_min": 3.9
         },
         "training": {
           "jobs": 1,
-          "p50_min": 79.5,
-          "p95_min": 79.5,
-          "max_min": 79.5
+          "p50_min": 78.6,
+          "p95_min": 78.6,
+          "max_min": 78.6
         }
       },
       "fragmentation": {
-        "idle_while_waiting_gpu_h": 21.7,
-        "stranded_by_size": 0.3937,
-        "scattered_free": 0.2446,
-        "partial_nodes": 0.381
+        "idle_while_waiting_gpu_h": 18.8,
+        "stranded_by_size": 0.3908,
+        "scattered_free": 0.268,
+        "partial_nodes": 0.3929
       },
       "fairness": {
-        "jain_service": 0.9998,
+        "jain_service": 0.9997,
         "jain_served_share": 1.0,
         "teams": {
           "platform": {
             "jobs": 4,
             "requested_gpu_h": 6.1,
-            "service": 0.9417,
+            "service": 0.9354,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 0.1,
-            "p95_min": 4.2,
-            "max_min": 4.2
+            "p50_min": 0.9,
+            "p95_min": 3.9,
+            "max_min": 3.9
           },
           "product": {
             "jobs": 5,
             "requested_gpu_h": 95.8,
-            "service": 0.9135,
+            "service": 0.915,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 3.3,
-            "p95_min": 79.5,
-            "max_min": 79.5
+            "p50_min": 2.3,
+            "p95_min": 78.6,
+            "max_min": 78.6
           },
           "research": {
             "jobs": 3,
             "requested_gpu_h": 1.7,
-            "service": 0.9316,
+            "service": 0.9516,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
-            "p50_min": 4.4,
-            "p95_min": 4.4,
-            "max_min": 4.4
+            "p50_min": 3.4,
+            "p95_min": 3.4,
+            "max_min": 3.4
           }
         }
       },
       "cost": {
-        "total": 408.25,
-        "idle": 217.08,
-        "stranded": 0.0,
+        "total": 390.53,
+        "idle": 194.07,
+        "stranded": 3.5,
         "preempted_work": 0.0,
-        "per_useful_gpu_h": 3.957,
+        "per_useful_gpu_h": 3.75,
         "by_team": {
-          "platform": 6.08,
-          "product": 183.33,
-          "research": 1.75
+          "platform": 6.31,
+          "product": 188.33,
+          "research": 1.82
         },
         "by_model": {
-          "mixtral-8x22b": 100.0,
+          "mixtral-8x22b": 103.33,
           "embed-api": 36.67,
-          "llama-8b-lora": 23.33,
+          "llama-8b-lora": 25.0,
           "embedder": 23.33,
-          "notebook": 4.17,
-          "qwen-14b-lora": 3.67
+          "notebook": 4.32,
+          "qwen-14b-lora": 3.81
         }
       },
       "placements": [
@@ -149,137 +149,137 @@
           "job": "finetune-00002",
           "replica": 0,
           "node": "h100-000",
-          "placed_s": 672.2,
-          "start_s": 672.2,
-          "end_s": 4872.2
+          "placed_s": 613.5,
+          "start_s": 613.5,
+          "end_s": 5113.5
         },
         {
           "job": "finetune-00008",
           "replica": 0,
           "node": "h100-001",
-          "placed_s": 2472.2,
-          "start_s": 2472.2,
-          "end_s": 6672.2
+          "placed_s": 2413.5,
+          "start_s": 2413.5,
+          "end_s": 6613.5
         },
         {
           "job": "finetune-00009",
           "replica": 0,
           "node": "l40s-001",
-          "placed_s": 2472.2,
-          "start_s": 2472.2,
-          "end_s": 9072.2
+          "placed_s": 2463.7,
+          "start_s": 2463.7,
+          "end_s": 9313.5
         },
         {
           "job": "inference-00006",
           "replica": 0,
           "node": "l40s-001",
-          "placed_s": 1872.2,
-          "start_s": 1872.2,
-          "end_s": 25272.2
+          "placed_s": 1813.5,
+          "start_s": 1813.5,
+          "end_s": 25213.5
         },
         {
           "job": "inference-00006",
           "replica": 1,
           "node": "l40s-001",
-          "placed_s": 1872.2,
-          "start_s": 1872.2,
-          "end_s": 25272.2
+          "placed_s": 1813.5,
+          "start_s": 1813.5,
+          "end_s": 25213.5
         },
         {
           "job": "inference-00010",
           "replica": 0,
-          "node": "l40s-002",
-          "placed_s": 2472.2,
-          "start_s": 2472.2,
-          "end_s": 23772.2
+          "node": "l40s-000",
+          "placed_s": 2713.5,
+          "start_s": 2713.5,
+          "end_s": 24013.5
         },
         {
           "job": "inference-00010",
           "replica": 1,
-          "node": "l40s-002",
-          "placed_s": 2772.2,
-          "start_s": 2772.2,
-          "end_s": 24072.2
+          "node": "l40s-000",
+          "placed_s": 3013.5,
+          "start_s": 3313.5,
+          "end_s": 24313.5
         },
         {
           "job": "inference-00010",
           "replica": 2,
           "node": "l40s-000",
-          "placed_s": 2772.2,
-          "start_s": 2772.2,
-          "end_s": 24072.2
+          "placed_s": 3013.5,
+          "start_s": 3013.5,
+          "end_s": 24313.5
         },
         {
           "job": "inference-00010",
           "replica": 3,
-          "node": "l40s-000",
-          "placed_s": 2772.2,
-          "start_s": 2772.2,
-          "end_s": 24072.2
+          "node": "l40s-002",
+          "placed_s": 3013.5,
+          "start_s": 3313.5,
+          "end_s": 24313.5
         },
         {
           "job": "notebook-00001",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 372.2,
-          "start_s": 372.2,
-          "end_s": 2772.2
+          "placed_s": 313.5,
+          "start_s": 313.5,
+          "end_s": 2713.5
         },
         {
           "job": "notebook-00003",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 672.2,
-          "start_s": 672.2,
-          "end_s": 2472.2
+          "placed_s": 913.5,
+          "start_s": 913.5,
+          "end_s": 2713.5
         },
         {
           "job": "notebook-00004",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 1572.2,
-          "start_s": 1572.2,
-          "end_s": 4572.2
+          "placed_s": 1513.5,
+          "start_s": 1513.5,
+          "end_s": 4513.5
         },
         {
           "job": "notebook-00005",
           "replica": 0,
           "node": "l40s-000",
-          "placed_s": 1572.2,
-          "start_s": 1572.2,
-          "end_s": 2472.2
+          "placed_s": 1550.5,
+          "start_s": 1550.5,
+          "end_s": 2713.5
         },
         {
           "job": "notebook-00011",
           "replica": 0,
-          "node": "l40s-000",
-          "placed_s": 3372.2,
-          "start_s": 3372.2,
-          "end_s": 9672.2
+          "node": "l40s-002",
+          "placed_s": 3313.5,
+          "start_s": 3313.5,
+          "end_s": 9913.5
         },
         {
           "job": "notebook-00012",
           "replica": 0,
           "node": "l40s-002",
-          "placed_s": 3672.2,
-          "start_s": 3672.2,
-          "end_s": 4272.2
+          "placed_s": 3613.5,
+          "start_s": 3613.5,
+          "end_s": 4213.5
         },
         {
           "job": "training-00007",
           "replica": 0,
           "node": "h100-001",
-          "placed_s": 6972.2,
-          "start_s": 6972.2,
-          "end_s": 15972.2
+          "placed_s": 6613.5,
+          "start_s": 6913.5,
+          "end_s": 15913.5
         },
         {
           "job": "training-00007",
           "replica": 1,
           "node": "h100-000",
-          "placed_s": 6972.2,
-          "start_s": 6972.2,
-          "end_s": 15972.2
+          "placed_s": 6613.5,
+          "start_s": 6913.5,
+          "end_s": 15913.5
         }
       ]
     }
@@ -287,11 +287,11 @@
   "speedup": 300.0,
   "runtime_check": {
     "pods_checked": 17,
-    "median_ratio": 1.0,
-    "min_ratio": 1.0,
-    "max_ratio": 1.0,
+    "median_ratio": 1.011,
+    "min_ratio": 0.984,
+    "max_ratio": 1.327,
     "median_start_lag_s": 0.0,
-    "max_start_lag_s": 0.0,
+    "max_start_lag_s": 1.0,
     "ok": true,
     "reason": ""
   }

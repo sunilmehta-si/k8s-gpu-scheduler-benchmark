@@ -74,6 +74,20 @@ class CollectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             repeats.collect(Path(tmp))
 
+    def test_repeats_of_one_dispatch_are_separate_runs_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for artifact, cost in (("cluster-kai", 3.9), ("cluster-kai-r2", 4.0), ("cluster-kai-r10", 4.1),
+                                   ("cluster-default-binpack", 4.2)):
+                path = root / "500" / artifact / "cluster-x.json"
+                stack = "default-binpack" if "default" in artifact else "kai"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(cluster_file({stack: stack_result(cost)})))
+            rows, _ = repeats.collect(root)
+        self.assertEqual([(r["run"], r["stack"]) for r in rows],
+                         [("500", "default-binpack"), ("500", "kai"), ("500-r2", "kai"), ("500-r10", "kai")])
+        self.assertEqual(repeats.summarise(rows)["runs"], ["500", "500-r2", "500-r10"])
+
 
 class OutcomeTests(unittest.TestCase):
     def test_run_to_run_noise_is_one_outcome(self):
@@ -140,6 +154,20 @@ class CliTests(unittest.TestCase):
             doc = json.loads((root / "r.json").read_text())
             self.assertEqual((doc["source"], doc["summary"]["runs"]), ("Two runs.", ["7", "8"]))
             self.assertEqual((root / "r.md").read_text(), repeats.to_markdown(doc))
+
+    def test_warns_about_a_run_that_lacks_a_stack_the_others_have(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for run, stacks in (("7", ("kai", "volcano")), ("8", ("kai",)), ("9", ("kai", "volcano"))):
+                for stack in stacks:
+                    path = root / run / f"cluster-{stack}" / f"cluster-{stack}.json"
+                    path.parent.mkdir(parents=True)
+                    path.write_text(json.dumps(cluster_file({stack: stack_result(4.0)})))
+            with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["repeats", tmp]), 0)
+        self.assertIn("run 8 has no result for volcano", err.getvalue())
+        self.assertNotIn("run 7", err.getvalue())
+        self.assertEqual(repeats.missing_stacks([row("1", "kai", 4.0), row("1-r2", "kai", 4.0)]), {})
 
     def test_an_empty_directory_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):

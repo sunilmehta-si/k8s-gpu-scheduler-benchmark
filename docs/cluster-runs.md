@@ -35,8 +35,10 @@ they add fake GPU nodes and cluster-wide schedulers, which a real cluster would 
 cluster that is not kind, pass `--allow-any-context` to `gsb cluster run` and set `GSB_ALLOW_ANY_CONTEXT=1` for the
 scripts.
 
-`gsb cluster run` creates the kwok GPU nodes, applies the stack's queues and quotas (retrying while admission
-webhooks start), submits each job at its arrival time divided by `--speedup`, waits until every pod has succeeded or
+`gsb cluster run` creates the kwok GPU nodes, waits until each is Ready and carries only its own taints (a node kwok
+has not yet marked Ready can still have the `node.kubernetes.io/not-ready` taint, so an early pod would see only some
+of the nodes), applies the stack's queues and quotas
+(retrying while admission webhooks start), submits each job at its arrival time divided by `--speedup`, waits until every pod has succeeded or
 `--timeout` passes, and collects each pod's node and its scheduled, started and finished times.
 
 ## How a run is checked
@@ -52,7 +54,9 @@ when either fails. Both catch a misconfigured kwok, which otherwise produces pla
 It caught exactly that during development. kwok picks a random completion delay between
 `pod-complete.stage.kwok.x-k8s.io/delay` and `.../jitter-delay`, and uses the jitter value outright when it is not
 larger (`Stage.Delay` in kwok's `pkg/utils/lifecycle/lifecycle.go`). A jitter of `0s` therefore means *no* delay,
-and leaving it out caps every delay at kwok's 5-second default. The manifests set both annotations to the same value.
+and leaving it out caps every delay at kwok's 5-second default. The manifests set both annotations to the same value,
+in milliseconds (kwok parses it with Go's `time.ParseDuration`): rounded to whole seconds, as they once were, a 452 s
+notebook ran 600 trace seconds at 300x.
 
 kwok's `stage-fast.yaml` release asset completes pods immediately; `scripts/cluster-up.sh` installs the
 `pod/general` stages instead, which read the delay annotations.
@@ -86,22 +90,34 @@ A bump stays a pull request of its own, because a new scheduler release can chan
 workflow has to show by how much.
 
 To bump one: change its line in `cluster/versions.env` (for kind, both `KIND_VERSION` and the node image's digest,
-which `docker buildx imagetools inspect kindest/node:vX.Y.Z` prints), run `make test`, open the pull request and
-wait for the `cluster` workflow on it. Its summary shows the model-against-cluster comparison for every stack; a
+which `docker buildx imagetools inspect kindest/node:vX.Y.Z` prints), and with it the lines that pin what the scripts
+download for that release: the SHA-256 of the kwok, Kueue or Volcano manifest (`curl -fsSL URL | shasum -a 256`), the
+commit a kwok or Volcano tag points at, and the SHA-256 of the KAI chart (`helm pull` it and hash the `.tgz`). The
+scripts refuse a download whose SHA-256 is not the pinned one. Then run `make test`, open the pull request and wait
+for the `cluster` workflow on it. Its summary shows the model-against-cluster comparison for every stack; a
 placement that moved is the release changing behaviour, and the pull request should say so.
 
 ## One run is one draw
 
 A stack that places GPU pods without looking at GPUs can give a different result on the next run of the same trace.
 On the smoke trace the default scheduler, Kueue and Volcano as installed each land on one of two outcomes: the
-default scheduler and Kueue on the expensive one in about seven runs of ten, Volcano on its slower one in three; the
-stacks that score GPUs give the same result every time
+default scheduler and Kueue on the expensive one in about nine and eight runs of ten, Volcano on its slower one in
+about one run in four; the stacks that score GPUs give one outcome every time
 ([results/cluster/repeats.md](../results/cluster/repeats.md)). A claim about a real scheduler therefore rests on
 every run since the last change to the harness, not on the latest one:
 
 ```bash
 scripts/fetch-cluster-runs.sh cluster-runs        # every successful run on main since 38889757797, needs gh
 gsb repeats cluster-runs --source "..." -o results/cluster/repeats.json --markdown results/cluster/repeats.md
+```
+
+To measure a change before it reaches `main`, dispatch the workflow on its branch with every stack repeated: each
+repeat is its own kind cluster on its own runner, and `gsb repeats` reads repeat n of run R as run `R-rn`:
+
+```bash
+gh workflow run cluster --ref my-branch -f repeats=30                       # 7 stacks x 30 = 210 jobs
+GSB_BRANCH=my-branch scripts/fetch-cluster-runs.sh cluster-runs-branch
+gsb repeats cluster-runs-branch --source "..." -o repeats.json --markdown repeats.md
 ```
 
 `gsb repeats` reports each stack's median and range, splits a stack's runs into outcomes where neighbouring costs
