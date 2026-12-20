@@ -35,8 +35,10 @@ they add fake GPU nodes and cluster-wide schedulers, which a real cluster would 
 cluster that is not kind, pass `--allow-any-context` to `gsb cluster run` and set `GSB_ALLOW_ANY_CONTEXT=1` for the
 scripts.
 
-`gsb cluster run` creates the kwok GPU nodes, applies the stack's queues and quotas (retrying while admission
-webhooks start), submits each job at its arrival time divided by `--speedup`, waits until every pod has succeeded or
+`gsb cluster run` creates the kwok GPU nodes, waits until each is Ready and carries only its own taints (a node kwok
+has not yet marked Ready can still have the `node.kubernetes.io/not-ready` taint, so an early pod would see only some
+of the nodes), applies the stack's queues and quotas
+(retrying while admission webhooks start), submits each job at its arrival time divided by `--speedup`, waits until every pod has succeeded or
 `--timeout` passes, and collects each pod's node and its scheduled, started and finished times.
 
 ## How a run is checked
