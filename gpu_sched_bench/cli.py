@@ -284,7 +284,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
 def _cmd_repeats(args: argparse.Namespace) -> int:
     import json
 
-    from .repeats import build, collect, to_markdown
+    from .repeats import build, collect, missing_stacks, to_markdown
     try:
         rows, skipped = collect(Path(args.runs))
     except (OSError, ValueError, KeyError) as exc:
@@ -292,6 +292,9 @@ def _cmd_repeats(args: argparse.Namespace) -> int:
         return 2
     for path in skipped:
         print(f"gsb: skipped {path}: it failed its runtime check", file=sys.stderr)
+    for run, stacks in missing_stacks(rows).items():
+        print(f"gsb: warning: run {run} has no result for {', '.join(stacks)}; those stacks' medians rest on fewer runs",
+              file=sys.stderr)
     doc = build(rows, args.source)
     text = json.dumps(doc, indent=2) + "\n"
     if args.output:

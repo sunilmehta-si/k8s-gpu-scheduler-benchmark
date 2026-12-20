@@ -100,6 +100,16 @@ def collect(root: Path) -> tuple[list[dict], list[str]]:
     return rows, skipped
 
 
+def missing_stacks(rows: list[dict]) -> dict[str, list[str]]:
+    """Per run, the stacks that other runs have and it lacks: a failed job, or a result that failed its runtime check.
+    A stack's median then rests on fewer runs than the others', and the run-by-run table shows '-'."""
+    stacks = {r["stack"] for r in rows}
+    have: dict[str, set[str]] = {}
+    for r in rows:
+        have.setdefault(r["run"], set()).add(r["stack"])
+    return {run: sorted(stacks - got) for run, got in sorted(have.items(), key=lambda kv: run_key(kv[0])) if stacks - got}
+
+
 def _stats(values: list[float]) -> dict:
     return {"median": round(statistics.median(values), 3), "min": round(min(values), 3), "max": round(max(values), 3)}
 
