@@ -104,6 +104,15 @@ scripts/fetch-cluster-runs.sh cluster-runs        # every successful run on main
 gsb repeats cluster-runs --source "..." -o results/cluster/repeats.json --markdown results/cluster/repeats.md
 ```
 
+To measure a change before it reaches `main`, dispatch the workflow on its branch with every stack repeated: each
+repeat is its own kind cluster on its own runner, and `gsb repeats` reads repeat n of run R as run `R-rn`:
+
+```bash
+gh workflow run cluster --ref my-branch -f repeats=30                       # 7 stacks x 30 = 210 jobs
+GSB_BRANCH=my-branch scripts/fetch-cluster-runs.sh cluster-runs-branch
+gsb repeats cluster-runs-branch --source "..." -o repeats.json --markdown repeats.md
+```
+
 `gsb repeats` reports each stack's median and range, splits a stack's runs into outcomes where neighbouring costs
 differ by more than 10% of its median, and keeps each run's numbers, the nodes each job kind ran on and when each
 job started. GitHub deletes workflow artifacts after 90 days, so the committed file is what keeps the evidence;

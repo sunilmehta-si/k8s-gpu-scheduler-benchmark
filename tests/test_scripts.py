@@ -15,6 +15,30 @@ class ScriptTests(unittest.TestCase):
                 self.assertTrue(script.stat().st_mode & 0o111, "not executable")
                 self.assertIn("set -euo pipefail", script.read_text())
 
+    def test_fetch_cluster_runs_downloads_each_new_run_once_from_the_chosen_branch(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "bin").mkdir()
+            gh = tmp / "bin/gh"
+            # A stand-in gh: `run list` prints two run ids; `run download` makes the --dir it is given.
+            gh.write_text('#!/bin/bash\necho "$*" >> "$GH_LOG"\n'
+                          'if [ "$1 $2" = "run list" ]; then printf "7\\n8\\n"; exit 0; fi\n'
+                          'while [ $# -gt 0 ]; do [ "$1" = --dir ] && mkdir -p "$2/cluster-kai"; shift; done\n')
+            gh.chmod(0o755)
+            (tmp / "out/7").mkdir(parents=True)                                    # already downloaded: kept
+            env = {**os.environ, "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}", "GH_LOG": str(tmp / "log"),
+                   "GSB_BRANCH": "improvements"}
+            proc = subprocess.run(["bash", str(ROOT / "scripts/fetch-cluster-runs.sh"), str(tmp / "out")], env=env,
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            log = (tmp / "log").read_text().splitlines()
+            self.assertIn("--branch improvements", log[0])
+            self.assertEqual([line.split()[2] for line in log[1:]], ["8"])           # only the new run
+            self.assertTrue((tmp / "out/8/cluster-kai").is_dir())
+            self.assertFalse((tmp / "out/8.partial").exists())
+
     def test_kwok_stages_include_the_delayed_pod_completion(self):
         text = (ROOT / "scripts/cluster-up.sh").read_text()
         self.assertIn("pod/general", text)            # the fast pod stages complete pods immediately
