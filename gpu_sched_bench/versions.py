@@ -174,7 +174,12 @@ def node_image_listed(pins: dict[str, str], fetch_body: Callable[[str, str], str
     start, and fail in ways that look like the scheduler under test. The notes list every image as
     `kindest/node:<k8s>@sha256:<digest>`, so the check is that exact string."""
     fetch_body = fetch_body or github_release_body
-    return pins["KIND_NODE_IMAGE"] in fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
+    image = pins["KIND_NODE_IMAGE"]
+    # A substring test passed a pin with no digest at all (the tag is in every listed line) and a cut-off digest.
+    if not re.fullmatch(r"[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}", image):
+        return False
+    body = fetch_body(COMPONENTS["KIND_VERSION"], pins["KIND_VERSION"])
+    return re.search(re.escape(image) + r"(?![0-9a-f])", body) is not None
 
 
 def report(pins: dict[str, str], fetch: Callable[[str], Release] | None = None,
