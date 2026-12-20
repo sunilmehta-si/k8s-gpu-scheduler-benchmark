@@ -33,8 +33,12 @@ COMPONENTS = {
 }
 # Pins that are not releases to compare, and why. Every line in versions.env is in COMPONENTS or here, so a new pin
 # has to say which it is.
+_CHECKSUM = "the SHA-256 of what the scripts download for the pinned release; changes with it (docs/cluster-runs.md)"
+_COMMIT = "the commit the pinned release's tag points at, which the scripts fetch from; changes with it"
 NOT_COMPARED = {
     "KIND_NODE_IMAGE": "pinned by digest and chosen from the kind release's notes, which list the node images built for it",
+    "KWOK_COMMIT": _COMMIT, "KWOK_MANIFEST_SHA256": _CHECKSUM, "KAI_CHART_SHA256": _CHECKSUM,
+    "KUEUE_MANIFEST_SHA256": _CHECKSUM, "VOLCANO_COMMIT": _COMMIT, "VOLCANO_MANIFEST_SHA256": _CHECKSUM,
 }
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 MIN_RELEASE_AGE_DAYS = 14

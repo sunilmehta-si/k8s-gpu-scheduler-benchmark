@@ -3,6 +3,8 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_kind_context
-kubectl apply --server-side -f "https://github.com/kubernetes-sigs/kueue/releases/download/$KUEUE_VERSION/manifests.yaml"
+manifest="$(fetch_checked "https://github.com/kubernetes-sigs/kueue/releases/download/$KUEUE_VERSION/manifests.yaml" \
+  "$KUEUE_MANIFEST_SHA256")"
+kubectl apply --server-side -f "$manifest"
 kubectl -n kueue-system wait --for=condition=Available deployment/kueue-controller-manager --timeout=300s
 echo "kueue $KUEUE_VERSION ready"

@@ -88,8 +88,11 @@ A bump stays a pull request of its own, because a new scheduler release can chan
 workflow has to show by how much.
 
 To bump one: change its line in `cluster/versions.env` (for kind, both `KIND_VERSION` and the node image's digest,
-which `docker buildx imagetools inspect kindest/node:vX.Y.Z` prints), run `make test`, open the pull request and
-wait for the `cluster` workflow on it. Its summary shows the model-against-cluster comparison for every stack; a
+which `docker buildx imagetools inspect kindest/node:vX.Y.Z` prints), and with it the lines that pin what the scripts
+download for that release: the SHA-256 of the kwok, Kueue or Volcano manifest (`curl -fsSL URL | shasum -a 256`), the
+commit a kwok or Volcano tag points at, and the SHA-256 of the KAI chart (`helm pull` it and hash the `.tgz`). The
+scripts refuse a download whose SHA-256 is not the pinned one. Then run `make test`, open the pull request and wait
+for the `cluster` workflow on it. Its summary shows the model-against-cluster comparison for every stack; a
 placement that moved is the release changing behaviour, and the pull request should say so.
 
 ## One run is one draw

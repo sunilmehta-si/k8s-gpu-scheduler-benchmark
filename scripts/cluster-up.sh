@@ -15,9 +15,10 @@ fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
 
 base="https://github.com/kubernetes-sigs/kwok"
-kubectl apply -f "$base/releases/download/$KWOK_VERSION/kwok.yaml"
+manifest="$(fetch_checked "$base/releases/download/$KWOK_VERSION/kwok.yaml" "$KWOK_MANIFEST_SHA256")"
+kubectl apply -f "$manifest"
 for stage in node/fast node/heartbeat-with-lease pod/general; do
-  kubectl apply -k "$base/kustomize/stage/$stage?ref=$KWOK_VERSION"
+  kubectl apply -k "$base/kustomize/stage/$stage?ref=$KWOK_COMMIT"     # the commit KWOK_VERSION points at
 done
 kubectl -n kube-system rollout status deployment/kwok-controller --timeout=180s
 echo "cluster $CLUSTER ready with kwok $KWOK_VERSION"
