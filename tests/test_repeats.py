@@ -74,6 +74,20 @@ class CollectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             repeats.collect(Path(tmp))
 
+    def test_repeats_of_one_dispatch_are_separate_runs_in_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for artifact, cost in (("cluster-kai", 3.9), ("cluster-kai-r2", 4.0), ("cluster-kai-r10", 4.1),
+                                   ("cluster-default-binpack", 4.2)):
+                path = root / "500" / artifact / "cluster-x.json"
+                stack = "default-binpack" if "default" in artifact else "kai"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(cluster_file({stack: stack_result(cost)})))
+            rows, _ = repeats.collect(root)
+        self.assertEqual([(r["run"], r["stack"]) for r in rows],
+                         [("500", "default-binpack"), ("500", "kai"), ("500-r2", "kai"), ("500-r10", "kai")])
+        self.assertEqual(repeats.summarise(rows)["runs"], ["500", "500-r2", "500-r10"])
+
 
 class OutcomeTests(unittest.TestCase):
     def test_run_to_run_noise_is_one_outcome(self):

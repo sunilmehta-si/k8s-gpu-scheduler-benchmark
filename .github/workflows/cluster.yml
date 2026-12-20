@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      repeats:
+        description: "Runs of each stack, 1 to 30. Each is its own kind cluster on its own runner; gsb repeats reads them all."
+        type: number
+        default: 1
   schedule:
     - cron: "23 4 * * 1"
 
@@ -20,13 +25,30 @@ concurrency:
 # The runner is pinned like every other version here: ubuntu-latest moved to Ubuntu 26.04 on 2026-10-29 and broke a
 # sibling project's cluster runs. A runner bump is a pull request of its own.
 jobs:
+  # One run is one draw (docs/cluster-runs.md#one-run-is-one-draw). A dispatch can ask for up to 30 repeats of every
+  # stack at once, instead of 30 dispatches one after the other (each would cancel the one before: see concurrency).
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      repeats: ${{ steps.plan.outputs.repeats }}
+    steps:
+      - id: plan
+        env:
+          REPEATS: ${{ inputs.repeats || 1 }}
+        run: |
+          case "$REPEATS" in ''|*[!0-9]*) echo "::error::repeats must be a whole number, not '$REPEATS'"; exit 1 ;; esac
+          if [ "$REPEATS" -lt 1 ] || [ "$REPEATS" -gt 30 ]; then echo "::error::repeats must be 1 to 30"; exit 1; fi
+          echo "repeats=[$(seq 1 "$REPEATS" | paste -sd, -)]" >> "$GITHUB_OUTPUT"
   run:
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         stack: [default, kueue, volcano, kai, default-binpack, kueue-binpack, volcano-binpack]
+        repeat: ${{ fromJSON(needs.plan.outputs.repeats) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,7 +115,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: cluster-${{ matrix.stack }}
+          # cluster-<stack> for the first repeat, as before repeats; cluster-<stack>-r<n> for the others.
+          name: cluster-${{ matrix.stack }}${{ matrix.repeat > 1 && format('-r{0}', matrix.repeat) || '' }}
           path: |
             cluster-*.json
             model-*.json

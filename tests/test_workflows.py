@@ -44,6 +44,33 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(step["run"], 'gsb versions -o "$GITHUB_STEP_SUMMARY"')      # not --strict
         self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
 
+    def test_a_dispatch_can_repeat_every_stack_and_gsb_repeats_reads_each_repeat_as_a_run(self):
+        import subprocess
+        import tempfile
+
+        from gpu_sched_bench import repeats
+        flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
+        self.assertEqual(flow[True]["workflow_dispatch"]["inputs"]["repeats"]["default"], 1)
+        run = flow["jobs"]["run"]
+        self.assertEqual(run["needs"], "plan")
+        self.assertEqual(run["strategy"]["matrix"]["repeat"], "${{ fromJSON(needs.plan.outputs.repeats) }}")
+        self.assertEqual(len(run["strategy"]["matrix"]["stack"]) * 30, 210)        # under GitHub's 256-job matrix limit
+        plan = flow["jobs"]["plan"]["steps"][0]["run"]
+        for given, out in (("1", "[1]"), ("3", "[1,2,3]"), ("30", "[" + ",".join(map(str, range(1, 31))) + "]"),
+                           ("0", None), ("31", None), ("2.5", None), ("x", None)):
+            with self.subTest(repeats=given), tempfile.NamedTemporaryFile("r") as f:
+                proc = subprocess.run(["bash", "-c", plan], env={"REPEATS": given, "GITHUB_OUTPUT": f.name,
+                                                                 "PATH": "/usr/bin:/bin"}, capture_output=True)
+                self.assertEqual(proc.returncode == 0, out is not None, proc.stdout)
+                if out:
+                    self.assertEqual(f.read().strip(), f"repeats={out}")
+        upload = next(s for s in run["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+        name = upload["with"]["name"]
+        self.assertEqual(name, "cluster-${{ matrix.stack }}${{ matrix.repeat > 1 && format('-r{0}', matrix.repeat) || '' }}")
+        root = Path("/runs")
+        self.assertEqual(repeats.run_label(root, root / "9/cluster-kai/cluster-kai.json"), "9")
+        self.assertEqual(repeats.run_label(root, root / "9/cluster-kai-r7/cluster-kai.json"), "9-r7")
+
     def test_the_cluster_runner_is_pinned_not_latest(self):
         flow = yaml.safe_load((ROOT / ".github/workflows/cluster.yml").read_text())
         for name, job in flow["jobs"].items():
