@@ -52,7 +52,9 @@ when either fails. Both catch a misconfigured kwok, which otherwise produces pla
 It caught exactly that during development. kwok picks a random completion delay between
 `pod-complete.stage.kwok.x-k8s.io/delay` and `.../jitter-delay`, and uses the jitter value outright when it is not
 larger (`Stage.Delay` in kwok's `pkg/utils/lifecycle/lifecycle.go`). A jitter of `0s` therefore means *no* delay,
-and leaving it out caps every delay at kwok's 5-second default. The manifests set both annotations to the same value.
+and leaving it out caps every delay at kwok's 5-second default. The manifests set both annotations to the same value,
+in milliseconds (kwok parses it with Go's `time.ParseDuration`): rounded to whole seconds, as they once were, a 452 s
+notebook ran 600 trace seconds at 300x.
 
 kwok's `stage-fast.yaml` release asset completes pods immediately; `scripts/cluster-up.sh` installs the
 `pod/general` stages instead, which read the delay annotations.

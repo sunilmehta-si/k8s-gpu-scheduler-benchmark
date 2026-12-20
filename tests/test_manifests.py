@@ -27,14 +27,24 @@ class CommonManifestTests(unittest.TestCase):
         self.assertEqual([d["metadata"]["name"] for d in docs[:2]], ["gsb-product", "gsb-research"])
         self.assertEqual([d["value"] for d in docs[2:]], [0, 5])
 
+    def test_a_pods_delay_keeps_its_duration_to_the_millisecond(self):
+        from gpu_sched_bench.trace import Job
+        short = Job("notebook-00012", 0, "red", "notebook", 1, 1, 452.0)        # the smoke trace's shortest job
+        ann = manifests.pod_template(short, 300)["metadata"]["annotations"]
+        self.assertEqual(ann["pod-complete.stage.kwok.x-k8s.io/delay"], "1507ms")   # not "2s": 600 trace s, not 452
+        self.assertEqual(ann["pod-complete.stage.kwok.x-k8s.io/jitter-delay"], "1507ms")
+        tiny = Job("x", 0, "red", "notebook", 1, 1, 0.01)
+        self.assertEqual(manifests.pod_template(tiny, 300)["metadata"]["annotations"][
+            "pod-complete.stage.kwok.x-k8s.io/delay"], "1ms")                     # never 0, which kwok reads as none
+
     def test_default_job_targets_kwok_and_finishes_after_its_duration(self):
         job = manifests.render("default", FLEET, JOBS, {}, speedup=60, part="jobs")[0]
         self.assertEqual((job["kind"], job["metadata"]["namespace"]), ("Job", "gsb-research"))
         self.assertEqual((job["spec"]["parallelism"], job["spec"]["completions"]), (2, 2))
         pod = job["spec"]["template"]
-        self.assertEqual(pod["metadata"]["annotations"]["pod-complete.stage.kwok.x-k8s.io/delay"], "60s")  # 3600 s / 60
+        self.assertEqual(pod["metadata"]["annotations"]["pod-complete.stage.kwok.x-k8s.io/delay"], "60000ms")  # 3600 s / 60
         # jitter-delay is kwok's upper bound, so it must equal the delay for pods to run exactly that long
-        self.assertEqual(pod["metadata"]["annotations"]["pod-complete.stage.kwok.x-k8s.io/jitter-delay"], "60s")
+        self.assertEqual(pod["metadata"]["annotations"]["pod-complete.stage.kwok.x-k8s.io/jitter-delay"], "60000ms")
         # pods start the moment they are bound: kwok's default 1-6 s pod-create and pod-ready delays idle their GPUs
         before = {k: v for k, v in pod["metadata"]["annotations"].items() if k.startswith(("pod-create.", "pod-ready."))}
         self.assertEqual(sorted(before), sorted(f"{s}.stage.kwok.x-k8s.io/{k}" for s in ("pod-create", "pod-ready")

@@ -18,7 +18,7 @@ MAX_START_LAG_S = 2.0      # wall seconds from bound (PodScheduled) to started, 
 
 
 def runtime_check(jobs: list[Job], runs: list[PodRun], speedup: float) -> dict:
-    expected = {j.id: max(1.0, round(j.duration_s / speedup)) for j in jobs}
+    expected = {j.id: max(0.001, j.duration_s / speedup) for j in jobs}     # the delay the pod was given (manifests)
     ratios = [(r.finished_at - r.started_at) / expected[r.job_id] for r in runs
               if r.job_id in expected and r.started_at is not None and r.finished_at is not None]
     if not ratios:
