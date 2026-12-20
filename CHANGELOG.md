@@ -13,11 +13,32 @@
   every pod has ended.
 - Traces accepted NaN and Infinity as times and `"gang": "false"` as a gang; fleets accepted `count: true`, a NaN price
   and labels that replaced a node's GPU model on the cluster. Both files are now type-checked.
+- Pod times are whole seconds, and a cluster run read each as the start of its second: at a speedup of 300, up to
+  5 trace minutes early. Committed runs placed pods up to 4.4 trace minutes before they arrived and had negative
+  median queue waits. A whole-second time now reads as the middle of its second, and no pod is placed before it
+  arrives or starts before it is placed.
+- kwok ran each pod for its duration rounded to whole wall seconds: at a speedup of 300 a 452 s notebook ran 600 trace
+  seconds. The delay is now given in milliseconds.
+- `gsb cluster run` started the replay as soon as it created the kwok nodes, so an early pod could be scheduled while
+  some nodes still had the not-ready taint; in one run the GPU-packing profile put the first notebook on an H100
+  node. It now waits until every node is Ready and carries only its own taints.
+- A negative trace rate made `gsb trace generate` loop until it ran out of memory, and NaN or infinite rates, hours
+  and speedups hung or crashed it. Rates, hours, speedups and job shares must now be finite and above zero (the
+  cluster timeout may be 0).
+- `gsb versions` passed a node image pin that held only part of its digest, or a tag with no digest. A pin now needs
+  the whole `@sha256:` digest.
+
+### Added
+- The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`
+  reads each repeat as a run. `GSB_BRANCH` makes `scripts/fetch-cluster-runs.sh` fetch a branch's runs.
+- `gsb repeats` warns when a run lacks a stack the other runs have.
 
 ### Security
 - `gsb cluster run` and `scripts/install-<stack>.sh` acted on kubectl's current context, whatever it was, creating
   fake GPU nodes and cluster-wide schedulers. They now refuse a context that is not `kind-*`, unless told otherwise
   (`--allow-any-context`, `GSB_ALLOW_ANY_CONTEXT=1`).
+- The cluster scripts applied the kwok, Kueue and Volcano manifests and the KAI chart from the network as they were.
+  Each is now checked against a SHA-256 in `cluster/versions.env` (kwok and Volcano by commit, too) before it is used.
 
 ### Changed
 - The tests also run on Python 3.14 and 3.15.
