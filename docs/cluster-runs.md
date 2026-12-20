@@ -101,8 +101,8 @@ placement that moved is the release changing behaviour, and the pull request sho
 
 A stack that places GPU pods without looking at GPUs can give a different result on the next run of the same trace.
 On the smoke trace the default scheduler, Kueue and Volcano as installed each land on one of two outcomes: the
-default scheduler and Kueue on the expensive one in about seven runs of ten, Volcano on its slower one in three; the
-stacks that score GPUs give the same result every time
+default scheduler and Kueue on the expensive one in about nine and eight runs of ten, Volcano on its slower one in
+about one run in four; the stacks that score GPUs give one outcome every time
 ([results/cluster/repeats.md](../results/cluster/repeats.md)). A claim about a real scheduler therefore rests on
 every run since the last change to the harness, not on the latest one:
 

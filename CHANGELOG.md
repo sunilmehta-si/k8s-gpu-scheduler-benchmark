@@ -5,9 +5,8 @@
 ### Fixed
 - A cluster run's time to finish was when gsb collected the pods, up to a 5-second poll after the last pod finished:
   up to 25 trace minutes at a speedup of 300, with every GPU billed as idle meanwhile. It is now when the last pod
-  finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; in the
-  committed runs their last pods finished within 1.5% of the model, and the docs now say so. The recorded results are
-  unchanged: every run had the same delay, so the stacks still compare, but their times and costs are a little high.
+  finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; it was
+  mostly this delay, and with it fixed they finish within 2% of the model.
 - A pod with a node but no scheduled time made the cost metrics raise a TypeError; it now counts as not placed.
 - `gsb cluster run` waited until `--timeout` after a pod failed, though the Jobs never replace one. It stops once
   every pod has ended.
@@ -41,6 +40,14 @@
   Each is now checked against a SHA-256 in `cluster/versions.env` (kwok and Volcano by commit, too) before it is used.
 
 ### Changed
+- The real-scheduler numbers in the README, the docs and `results/cluster/` now come from 30 repeats of every stack in
+  one dispatch (run 50587729548) with the harness fixes above, replacing the 30 runs on `main` from 16 October to 12
+  November. Times to finish fell by 0.0 to 0.4 h. Kueue as installed costs $5.18 per useful GPU-hour in 24 of 30 runs
+  and $3.73 in 6 (was $5.21 in 21 and $3.98 in 9), and Kueue configured to bin-pack GPUs $3.75 (was $3.98): 28% less,
+  not 23%. KAI costs $3.78 (was $3.97), the default scheduler $5.07 in 27 runs (was $5.23 in 22) and Volcano $5.22 in
+  22 (was $5.33 in 21). The GPU-packing stacks' cost now moves by 3% to 10% between runs, not at most 4%; the default
+  scheduler's GPU profile, which has no gang admission, costs $4.37 (was $4.19) because one training pod holds an
+  H100 node while it waits for the other. `results/cluster/` holds repeat 2, which shows each stack's usual outcome.
 - The tests also run on Python 3.14 and 3.15.
 
 ## [0.6.0] - 2026-12-03

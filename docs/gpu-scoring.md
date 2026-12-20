@@ -32,11 +32,11 @@ The same 12-job smoke trace (two 8-GPU H100 nodes, four 4-GPU L40S nodes), repla
 
 - **Volcano, as installed:** in every run, notebook and inference pods went to an H100 node, stacked on the node
   that already had the most. The 16-GPU training gang needs both H100 nodes, so it waited for those inference pods
-  to end, about seven hours. In 9 of the 30 runs small pods held GPUs on both H100 nodes, and the 8-GPU fine-tunes
+  to end, about seven hours. In 8 of the 30 runs small pods held GPUs on both H100 nodes, and the 8-GPU fine-tunes
   waited as long.
 - **default kube-scheduler and Kueue, as installed:** small pods landed on H100 and L40S nodes alike. Whether an
-  inference pod landed on an H100 node decided the run: it did in 22 of 30 default-scheduler runs and 21 of 30 Kueue
-  runs, and each of those cost about $5.2 per useful GPU-hour; the others cost $4.2 and $4.0.
+  inference pod landed on an H100 node decided the run: it did in 27 of 30 default-scheduler runs and 24 of 30 Kueue
+  runs, and those cost about $5.1 and $5.2 per useful GPU-hour; the others cost $4.4 and $3.7.
 - **Volcano, default and Kueue configured to bin-pack GPUs, and KAI:** every notebook and inference pod went to the
   L40S nodes in all 30 runs, and both H100 nodes stayed free for the 8-GPU fine-tunes and the training gang.
 

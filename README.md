@@ -26,34 +26,35 @@ Medians of 30 runs; where a stack's runs split into two outcomes, the cost of ea
 
 | Real scheduler | Time to finish | Queue wait p95 | Cost per useful GPU-hour |
 |---|---|---|---|
-| default kube-scheduler | 7.8 h | 336 min | $5.23 in 22 runs, $4.21 in 8 |
-| default + GPU `MostAllocated` profile | 7.3 h | 145 min | $4.19 |
-| Volcano | 9.9 h | 391 min | $5.33 in 21 runs, $6.03 in 9 |
-| Volcano + `binpack.resources: nvidia.com/gpu` | 7.3 h | 78 min | $3.96 |
-| Kueue | 7.7 h | 269 min | $5.21 in 21 runs, $3.98 in 9 |
-| Kueue + GPU `MostAllocated` profile | 7.3 h | 120 min | $3.98 |
-| KAI Scheduler | 7.3 h | 80 min | $3.97 |
+| default kube-scheduler | 7.5 h | 265 min | $5.07 in 27 runs, $4.37 in 3 |
+| default + GPU `MostAllocated` profile | 6.9 h | 112 min | $4.37 |
+| Volcano | 9.7 h | 392 min | $5.22 in 22 runs, $5.90 in 8 |
+| Volcano + `binpack.resources: nvidia.com/gpu` | 7.0 h | 81 min | $3.79 |
+| Kueue | 7.7 h | 275 min | $5.18 in 24 runs, $3.73 in 6 |
+| Kueue + GPU `MostAllocated` profile | 6.9 h | 122 min | $3.75 |
+| KAI Scheduler | 7.0 h | 77 min | $3.78 |
 
 What happened, from the recorded placements (`gsb timeline`):
 
-- **Scoring GPUs gives the same result every run.** KAI and the three stacks configured to bin-pack GPUs put every
-  notebook and inference pod on the L40S nodes in all 30 runs, which keeps both H100 nodes for the fine-tunes and the
-  training gang. Their cost moved by at most 4% between runs.
+- **Scoring GPUs keeps small pods off the H100 nodes in every run.** KAI and the three stacks configured to bin-pack
+  GPUs put every notebook and inference pod on the L40S nodes in all 30 runs, which keeps both H100 nodes for the
+  fine-tunes and the training gang. Each gave one outcome; its cost moved by 3% to 10% between runs.
 - **As installed, the other three are a lottery.** One run shows one draw, which is how an earlier version of this
   table came to put Kueue at $3.97: that was its less common outcome.
 - **Kueue** admits whole workloads by quota and leaves placement to the default scheduler, which scores cpu and
-  memory. In 21 of 30 runs an inference pod landed on an H100 node, so the 16-GPU training gang could place only one
-  of its two pods, which held a whole H100 node for 2.5 hours; the gang started at 5.1 h instead of 2.3 to 2.9 h.
-  Configured to bin-pack GPUs, Kueue cost a median $3.98 per useful GPU-hour and never more than $4.11, 23% less than
+  memory. In 24 of 30 runs an inference pod landed on an H100 node, so the 16-GPU training gang could place only one
+  of its two pods, which held a whole H100 node for 2.5 hours; the gang started at 5.2 h instead of 2.1 to 3.1 h.
+  Configured to bin-pack GPUs, Kueue cost a median $3.75 per useful GPU-hour and never more than $3.85, 28% less than
   its median as installed.
-- **The default scheduler** draws the same lottery: in 22 of 30 runs an inference pod landed on an H100 node and the
-  training gang started 2.5 hours later than with GPU-aware placement. A second scheduler profile cut its median cost
-  per useful GPU-hour by 20%.
-- **Volcano as installed** put small pods on the H100 nodes in every run. In 21 of 30 runs the training gang, which
-  needs both H100 nodes, waited for the inference pods there to end and started about 7.1 h in. In the other 9, small
-  pods held GPUs on both H100 nodes, so the 8-GPU fine-tunes waited for them too, until 6.7 h or later: 11.1 h to
-  finish and $6.03 per useful GPU-hour. Configured to score GPUs, it put them all on the L40S nodes: **26% faster and
-  26% cheaper per useful GPU-hour** (medians).
+- **The default scheduler** draws the same lottery: in 27 of 30 runs an inference pod landed on an H100 node and the
+  training gang started 2.6 hours later than with GPU-aware placement. A second scheduler profile cut its median cost
+  per useful GPU-hour by 14%. It has no gang admission, so one pod of the training gang still held an H100 node
+  while it waited for the other: a median 14.7 GPU-hours stranded, which is why it costs more than the other three.
+- **Volcano as installed** put small pods on the H100 nodes in every run. In 22 of 30 runs the training gang, which
+  needs both H100 nodes, waited for the inference pods there to end and started about 7.1 h in. In the other 8, small
+  pods held GPUs on both H100 nodes, so the 8-GPU fine-tunes waited for them too, until 6.7 h or later: 10.9 h to
+  finish and $5.90 per useful GPU-hour. Configured to score GPUs, it put them all on the L40S nodes: **28% faster and
+  28% cheaper per useful GPU-hour** (medians).
 
 At fleet scale, in simulation (256 GPUs, 131 jobs per trace, [ten traces](results/sweep-mixed-256-tuned.md)), the
 saving is smaller but holds for every stack: GPU bin-packing lowers the mean cost per useful GPU-hour from $5.31 to
@@ -78,12 +79,12 @@ Three more things the numbers say:
 
 The [cluster workflow](.github/workflows/cluster.yml) installs each real scheduler on a kind cluster with
 [kwok](https://kwok.sigs.k8s.io/) GPU nodes on every push, replays the trace, and compares the result with the model
-job by job. Over 100 placement seeds, the model's median is within 4% of the median of 30 real Volcano runs, and
-every real default-scheduler and Kueue run falls inside the model's range; Volcano's less common outcome (11.1 h)
-is slower than any of the model's seeds (9.5 h at most). The stacks that pack GPUs finish in 7.3 h on the real
-control plane against 6.9 h in the model, but most of that gap was the harness: up to 0.4 h came from when the results
-were collected, not from the schedulers. Their last pods finished within 1.5% of the model (the harness is fixed;
-[methodology](docs/methodology.md#how-close-is-the-model)).
+job by job. Over 100 placement seeds, the model's median is within 3% of the median of 30 real Volcano runs, and
+the real default-scheduler and Kueue runs (6.9 to 7.8 h) sit at the fast end of the model's range for them (6.9 to
+10.6 h); Volcano's less common outcome (10.9 h) is slower than any of the model's seeds (9.5 h at most). The stacks
+that pack GPUs finish within 2% of the model's 6.9 h (medians), now that a run ends with its last pod: in 0.6.0 and
+earlier a run ended when gsb collected the results, up to 25 trace minutes later, and the docs called that gap
+scheduling latency ([methodology](docs/methodology.md#how-close-is-the-model)).
 
 The runs check themselves: each pod's runtime against its expected runtime, and the time from being bound to a node
 to starting. Those checks caught two kwok settings that made results look plausible and wrong: a jitter value that

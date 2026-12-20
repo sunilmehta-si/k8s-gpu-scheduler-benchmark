@@ -70,29 +70,29 @@ so pods of jobs submitted together interleave, and that's how half-placed gangs 
 
 ## How close is the model?
 
-Real-scheduler runs of all seven stacks (12-job smoke trace, 32-GPU lab, kind + kwok; the 30 CI runs on `main` from
-16 October to 12 November, [results/cluster/repeats.md](../results/cluster/repeats.md)) against the model over 100
+Real-scheduler runs of all seven stacks (12-job smoke trace, 32-GPU lab, kind + kwok; 30 repeats of each stack in
+one dispatch on 20 December, [results/cluster/repeats.md](../results/cluster/repeats.md)) against the model over 100
 placement seeds:
 
 | Stack | Model, median (range) | Real scheduler, median (range) | Read |
 |---|---|---|---|
-| default | 10.3 h (6.9-10.6) | 7.8 h (7.3-7.8) | every run inside the model's range |
-| Kueue | 9.1 h (6.9-9.5) | 7.7 h (7.3-7.8) | every run inside the range |
-| Volcano v1.16.0 | 9.5 h (6.9-9.5) | 9.9 h (9.8-11.2) | median within 4%: small pods stack on an H100 node and hold the training gang back. The less common outcome (9 of 30 runs, 11.1 h), where the 8-GPU fine-tunes wait as well, is slower than any model seed |
-| KAI | 6.9 h | 7.3 h (7.3-7.4) | +6% |
-| default-, kueue-, volcano-binpack | 6.9 h | 7.3 h each (7.3-7.4) | +6% |
+| default | 10.3 h (6.9-10.6) | 7.5 h (6.9-7.6) | at the fast end of the model's range |
+| Kueue | 9.1 h (6.9-9.5) | 7.7 h (6.9-7.8) | at the fast end of the model's range |
+| Volcano v1.16.0 | 9.5 h (6.9-9.5) | 9.7 h (9.6-11.0) | median within 3%: small pods stack on an H100 node and hold the training gang back. The less common outcome (8 of 30 runs, 10.9 h), where the 8-GPU fine-tunes wait as well, is slower than any model seed |
+| KAI | 6.9 h | 7.0 h (6.9-7.3) | +1% |
+| default-, kueue-, volcano-binpack | 6.9 h | 6.9, 6.9, 7.0 h (6.9-7.1) | 0 to +2% |
 
-Every stack that packs GPUs measured 6% slower on the real control plane than in the model, consistently. Most of that
-was the harness, not the schedulers: in 0.6.0 and earlier, a cluster run's time to finish was when gsb collected the pods, up to
-a 5-second poll interval after the last pod finished, which at a speedup of 300 is up to 25 trace minutes. In the
-committed runs ([results/cluster/](../results/cluster/)) the last pod of each GPU-packing stack finished 0 to 1.5%
-after the model's 6.93 h: KAI at 7.02 h, default-binpack 6.93 h, kueue-binpack 6.98 h, volcano-binpack 7.03 h. That
-remainder is scheduling and controller latency, which the model does not include. The medians in the table above and
-in the README were all measured the same way, with the same delay, so the comparisons between stacks hold; their
-absolute times and costs are a little high, and the idle GPUs in the delay were billed too. The stacks that place GPU pods without looking at
-GPUs vary from run to run, on the real scheduler as in the model, because their outcome depends on which nodes small
-pods happen to land on. On the real schedulers that variation takes the form of two outcomes rather than a spread:
-whether an inference pod lands on an H100 node decides every default-scheduler and Kueue run.
+The stacks that pack GPUs finish within 2% of the model (medians). In 0.6.0 and earlier they measured consistently
+slower, and most of that was the harness: a cluster run's time to finish was when gsb collected the pods, up to a
+5-second poll interval after the last pod finished, which at a speedup of 300 is up to 25 trace minutes, with every
+GPU billed as idle meanwhile. Pod times, which are whole seconds, were read as the start of their second, and kwok ran
+each pod for its duration rounded to whole wall seconds. With those fixed, a run ends with its last pod: in the run
+in detail ([results/cluster/](../results/cluster/)) the last pod of each GPU-packing stack finished at: KAI
+7.00 h, default-binpack 6.92 h, kueue-binpack 6.96 h, volcano-binpack 7.04 h, against the model's 6.93 h.
+What remains is scheduling and controller latency, which the model does not include. The stacks that place GPU pods
+without looking at GPUs vary from run to run, on the real scheduler as in the model, because their outcome depends on
+which nodes small pods happen to land on. On the real schedulers that variation takes the form of a few outcomes
+rather than a spread: whether an inference pod lands on an H100 node decides every default-scheduler and Kueue run.
 
 Getting here took two harness fixes and a better Volcano model, each found by comparing placements rather than
 totals. The first runs disagreed by up to 84%. kwok's pod-create and pod-ready delays had idled every pod for 30 trace
