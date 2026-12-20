@@ -102,10 +102,12 @@ jobs:
           kubectl get pods -A -l gsb.io/job -o json > "evidence/pods-$STACK.json" || true
           kubectl get events -A --sort-by=.lastTimestamp -o json > "evidence/events-$STACK.json" || true
           for ns in kueue-system volcano-system kai-scheduler kube-system; do
-            for deploy in $(kubectl -n "$ns" get deploy -o name 2>/dev/null | grep -i -E 'sched|manager|controller'); do
+            for deploy in $(kubectl -n "$ns" get deploy -o name 2>/dev/null | grep -i -E 'sched|manager|controller|gsb-binpack'); do
               kubectl -n "$ns" logs "$deploy" --tail=3000 > "evidence/$ns-${deploy#deployment.apps/}.log" 2>/dev/null || true
             done
           done
+          # The default kube-scheduler is a static pod, not a Deployment.
+          kubectl -n kube-system logs -l component=kube-scheduler --tail=3000 > evidence/kube-system-kube-scheduler.log 2>/dev/null || true
       - name: Diagnostics
         if: failure()
         run: |
