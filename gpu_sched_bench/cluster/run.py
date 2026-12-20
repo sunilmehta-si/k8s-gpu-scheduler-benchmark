@@ -11,7 +11,7 @@ from ..fleet import Fleet
 from ..trace import Job
 from .check import runtime_check
 from .kube import KubeError
-from .collect import collect
+from .collect import TIMESTAMP_RESOLUTION_S, collect
 from .replay import plan, replay
 from .result import to_result
 
@@ -60,7 +60,8 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
     check = runtime_check(jobs, runs, speedup)
     log(f"runtime check: {'ok' if check['ok'] else 'FAILED'} ({check.get('median_ratio', '-')}x expected over "
         f"{check['pods_checked']} pods, median start lag {check.get('median_start_lag_s', '-')} s) {check['reason']}".rstrip())
-    result = to_result(fleet, jobs, runs, stack, replay_start, speedup, collected_at=clock())
+    result = to_result(fleet, jobs, runs, stack, replay_start, speedup, collected_at=clock(),
+                       timestamp_resolution_s=TIMESTAMP_RESOLUTION_S)
     doc = results.document(fleet, jobs, shares, trace_name, "cluster")
     doc["speedup"] = speedup
     doc["runtime_check"] = check

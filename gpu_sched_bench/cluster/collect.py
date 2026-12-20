@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 JOB_LABEL = "gsb.io/job"
+# The API server writes pod times (conditions, startTime, finishedAt) in RFC 3339 with whole seconds.
+TIMESTAMP_RESOLUTION_S = 1.0
 
 
 @dataclass(frozen=True)

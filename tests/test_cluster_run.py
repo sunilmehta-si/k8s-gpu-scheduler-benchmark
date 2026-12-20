@@ -46,10 +46,11 @@ class ClusterRunTests(unittest.TestCase):
         self.assertEqual(doc["mode"], "cluster")
         stack = doc["stacks"]["kueue"]
         self.assertEqual(stack["jobs_finished"], 2)
-        self.assertEqual(stack["queue_wait"]["max_min"], 0.0)       # b was scheduled at its (compressed) arrival
-        self.assertEqual(stack["placements"], [                     # wall-clock seconds x60 back to trace seconds
-            {"job": "a", "replica": 0, "node": "n-000", "placed_s": 0.0, "start_s": 0.0, "end_s": 600.0},
-            {"job": "b", "replica": 0, "node": "n-001", "placed_s": 60.0, "start_s": 60.0, "end_s": 660.0}])
+        # b was scheduled in the second it arrived; a whole-second time is read as the middle of its second
+        self.assertEqual(stack["queue_wait"]["max_min"], 0.5)
+        self.assertEqual(stack["placements"], [                     # wall-clock seconds (+0.5) x60 back to trace seconds
+            {"job": "a", "replica": 0, "node": "n-000", "placed_s": 30.0, "start_s": 30.0, "end_s": 630.0},
+            {"job": "b", "replica": 0, "node": "n-001", "placed_s": 90.0, "start_s": 90.0, "end_s": 690.0}])
 
     def test_timeout_reports_what_finished(self):
         clock = Clock(0.0)
