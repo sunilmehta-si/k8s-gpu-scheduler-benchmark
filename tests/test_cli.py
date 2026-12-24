@@ -64,6 +64,30 @@ class CliTests(unittest.TestCase):
                         self.assertIn("not a results file", err.getvalue())
             self.assertFalse((Path(tmp) / "c.svg").exists())
 
+    def test_a_fleet_or_trace_that_is_not_text_is_refused_by_every_command(self):
+        import gzip
+        import io as _io
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        # A gzipped trace, say: trace stats refused it, while simulate and ablate ended in a UnicodeDecodeError.
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp) / "trace.jsonl.gz"
+            packed.write_bytes(gzip.compress(Path("traces/lab-32-smoke.jsonl").read_bytes()))
+            fleet, trace = "fleets/lab-32.yaml", "traces/lab-32-smoke.jsonl"
+            for argv in (["simulate", "--fleet", fleet, "--trace", str(packed)],
+                         ["ablate", "--fleet", fleet, "--trace", str(packed)],
+                         ["manifests", "--stack", "kai", "--fleet", fleet, "--trace", str(packed)],
+                         ["trace", "stats", str(packed)],
+                         ["simulate", "--fleet", str(packed), "--trace", trace],
+                         ["fleet", "summary", str(packed)],
+                         ["sweep", "--fleet", str(packed), "--seeds", "1"],
+                         ["trace", "generate", "--fleet", str(packed)]):
+                err = _io.StringIO()
+                with self.subTest(argv=" ".join(argv[:4])), redirect_stderr(err), redirect_stdout(_io.StringIO()):
+                    self.assertEqual(main(argv), 2)
+                    self.assertIn("is not UTF-8 text", err.getvalue())
+
     def test_generate_refuses_a_rate_or_window_that_never_ends(self):
         from gpu_sched_bench.generate import TraceSpec, generate
         for spec in (TraceSpec(jobs_per_hour=-3), TraceSpec(jobs_per_hour=0), TraceSpec(jobs_per_hour=float("inf")),

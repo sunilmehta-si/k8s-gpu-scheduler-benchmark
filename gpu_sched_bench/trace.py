@@ -97,7 +97,11 @@ def parse(lines: list[str]) -> list[Job]:
 
 
 def load(path: str | Path) -> list[Job]:
-    return parse(Path(path).read_text().splitlines())
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:      # a ValueError: the commands that catch TraceError let it through as a traceback
+        raise TraceError(f"{path} is not UTF-8 text ({exc.reason} at byte {exc.start}); a trace is JSON lines.") from exc
+    return parse(text.splitlines())
 
 
 def dump(jobs: list[Job]) -> str:

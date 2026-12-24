@@ -124,7 +124,9 @@ def parse(data: dict) -> Fleet:
 def load(path: str | Path) -> Fleet:
     import yaml
     try:
-        data = yaml.safe_load(Path(path).read_text())
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise FleetError(f"{path} is not UTF-8 text ({exc.reason} at byte {exc.start}); a fleet is a YAML file.") from exc
     except yaml.YAMLError as exc:
         raise FleetError(f"{path} is not valid YAML: {exc}") from exc
     return parse(data)
