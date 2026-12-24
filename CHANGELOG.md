@@ -2,7 +2,28 @@
 
 ## [Unreleased]
 
+### Changed
+- **Simulation results for the 256- and 1,024-GPU fleets are regenerated**, after the fix below for evicted jobs.
+  Kueue's queue wait p95 at 1,024 GPUs is 105 min, not 124; its partly used nodes are 13%, not 12%. In the
+  ten-trace sweep Kueue's mean cost per useful GPU-hour is $5.08 (was $5.11), and Kueue with bin-packing and KAI
+  are $4.93 (were $4.92). The order of the stacks, the 23.5 h and $4.57 at data-centre scale, the lab-32 results
+  and everything measured on the cluster are unchanged.
+
 ### Fixed
+- An evicted job is placed again in the same moment when a node has room for it. The simulator queued the victim
+  after the pass had chosen what to look at, so it waited for the next event beside an idle node: 990 s in the
+  test. The second pass evicts nothing.
+- Two multi-replica jobs of different teams that both borrow reclaimed from each other for ever: `gsb simulate`
+  never returned with the kueue, kai and kueue-binpack presets on such a trace (5 of 1,500 generated ones).
+- Priority preemption evicted its victims on every pass for a job the team's quota then refused.
+- An eviction plan counted a victim's finished replicas as GPUs it would free: a job holding nothing was
+  "preempted" eight times, and the urgent job started a minute late.
+- `gsb trace generate --pin-training MODEL` sizes training for that model's nodes. On a fleet whose pinned pool
+  has smaller nodes it wrote a trace `gsb simulate` refused.
+- `scripts/fetch-cluster-runs.sh` clears the leftovers of a fetch that was cut off; every later fetch of that run
+  failed.
+- A results file that is JSON but no object (a list, null), and a fleet or trace that is not UTF-8 text, are
+  refused by name with exit 2. Each was a traceback.
 - A cluster run's time to finish was when gsb collected the pods, up to a 5-second poll after the last pod finished:
   up to 25 trace minutes at a speedup of 300, with every GPU billed as idle meanwhile. It is now when the last pod
   finished. The README and methodology called the GPU-packing stacks' 6% gap to the model scheduling latency; it was
