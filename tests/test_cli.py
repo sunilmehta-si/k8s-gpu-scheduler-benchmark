@@ -42,6 +42,28 @@ class CliTests(unittest.TestCase):
             self.assertEqual(main(["sweep", "--fleet", "fleets/lab-32.yaml", "--seeds", "1", "--rates", "8,-2"]), 2)
         self.assertIn("--rates", err.getvalue())
 
+    def test_a_json_file_that_is_not_a_results_object_is_refused(self):
+        import io as _io
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        # `gsb versions --json` writes a list, and null is JSON too: each of these was a traceback.
+        with tempfile.TemporaryDirectory() as tmp:
+            for text in ("[]", "null", "3"):
+                path = Path(tmp) / "not-results.json"
+                path.write_text(text)
+                run = Path(tmp) / "runs/1/cluster-kai/cluster-kai.json"
+                run.parent.mkdir(parents=True, exist_ok=True)
+                run.write_text(text)
+                for argv in (["report", str(path)], ["chart", str(path), "-o", str(Path(tmp) / "c.svg")],
+                             ["timeline", str(path), "--stack", "kai"], ["compare", str(path), str(path)],
+                             ["compare", "results/lab-32.json", str(path)], ["repeats", str(Path(tmp) / "runs")]):
+                    err = _io.StringIO()
+                    with self.subTest(command=argv[0], text=text), redirect_stderr(err), redirect_stdout(_io.StringIO()):
+                        self.assertEqual(main(argv), 2)
+                        self.assertIn("not a results file", err.getvalue())
+            self.assertFalse((Path(tmp) / "c.svg").exists())
+
     def test_generate_refuses_a_rate_or_window_that_never_ends(self):
         from gpu_sched_bench.generate import TraceSpec, generate
         for spec in (TraceSpec(jobs_per_hour=-3), TraceSpec(jobs_per_hour=0), TraceSpec(jobs_per_hour=float("inf")),

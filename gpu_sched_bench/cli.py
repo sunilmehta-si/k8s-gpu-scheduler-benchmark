@@ -193,13 +193,17 @@ def _cmd_versions(args: argparse.Namespace) -> int:
     return 1 if (args.strict and ready) or not node_ok else 0
 
 
-def _cmd_chart(args: argparse.Namespace) -> int:
-    import json
+def _read_results(path: str) -> dict:
+    """A results file is one JSON object. `gsb versions --json` writes a list, and a number or null is JSON too:
+    none of them is a results file, and reading one as if it were ended in a traceback."""
+    from .results import loads
+    return loads(Path(path).read_text(), path)
 
+
+def _cmd_chart(args: argparse.Namespace) -> int:
     from .chart import svg
     try:
-        data = json.loads(Path(args.results).read_text())
-        Path(args.output).write_text(svg(data, args.title))
+        Path(args.output).write_text(svg(_read_results(args.results), args.title))
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -207,11 +211,9 @@ def _cmd_chart(args: argparse.Namespace) -> int:
 
 
 def _cmd_timeline(args: argparse.Namespace) -> int:
-    import json
-
     from .timeline import timeline
     try:
-        print(timeline(json.loads(Path(args.results).read_text()), args.stack), end="")
+        print(timeline(_read_results(args.results), args.stack), end="")
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -219,11 +221,9 @@ def _cmd_timeline(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
-    import json
-
     from .compare import compare
     try:
-        print(compare(json.loads(Path(args.model).read_text()), json.loads(Path(args.cluster).read_text())), end="")
+        print(compare(_read_results(args.model), _read_results(args.cluster)), end="")
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -356,11 +356,9 @@ def _cmd_manifests(args: argparse.Namespace) -> int:
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
-    import json
-
     from .report import to_markdown
     try:
-        parts = [to_markdown(json.loads(Path(f).read_text())) for f in args.results]
+        parts = [to_markdown(_read_results(f)) for f in args.results]
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: cannot read results: {exc}", file=sys.stderr)
         return 2

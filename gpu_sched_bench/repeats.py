@@ -7,12 +7,12 @@ the range and, when a stack's cost falls into separate groups, each group and ho
 """
 from __future__ import annotations
 
-import json
 import re
 import statistics
 from pathlib import Path
 
 from . import __version__
+from .results import loads
 
 # Metrics kept per run: (key, extractor from one stack's cluster results)
 METRICS = {
@@ -89,8 +89,9 @@ def collect(root: Path) -> tuple[list[dict], list[str]]:
     rows, skipped = [], []
     for path in sorted(root.glob("*/**/cluster-*.json")):
         run = run_label(root, path)
-        data = json.loads(path.read_text())
-        if not data.get("runtime_check", {}).get("ok"):
+        data = loads(path.read_text(), str(path))
+        check = data.get("runtime_check")
+        if not (isinstance(check, dict) and check.get("ok")):
             skipped.append(str(path))
             continue
         rows += record(run, data)
