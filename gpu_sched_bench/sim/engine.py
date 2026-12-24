@@ -106,6 +106,8 @@ class Simulator:
         self.usage: dict[str, int] = {}
         self.allocated_gpu_s = self.stranded_gpu_s = self.preempted_gpu_s = 0.0
         self.samples: list[tuple[float, float, list[int], int]] = []
+        self._evicted = False               # set by an eviction: its victim gets a second pass at the same moment,
+        self._may_evict = True              # in which nothing is evicted
 
     def _push(self, t: float, kind: int, job_id: str, replica: int, epoch: int) -> None:
         self._seq += 1
@@ -173,6 +175,17 @@ class Simulator:
         self._push(self.now + rec.remaining[i], FINISH, rec.job.id, i, rec.epoch)
 
     def _schedule(self) -> None:
+        self._evicted, self._may_evict = False, True
+        self._schedule_pass()
+        if self._evicted:
+            # An eviction queues its victim again after the pass has chosen what to look at. A real scheduler places
+            # an evicted pod again at once if a node has room; here the victim waited for the next event, whenever
+            # that was, next to nodes that could take it. This second pass places what now fits and evicts nothing,
+            # so it cannot set off another round.
+            self._may_evict = False
+            self._schedule_pass()
+
+    def _schedule_pass(self) -> None:
         if self.policy.gang or self.policy.queue == "strict" or self.nominal:
             self._schedule_jobs()
         else:
@@ -226,6 +239,7 @@ class Simulator:
                 rec.nodes[i] = rec.replica_start[i] = rec.held_since[i] = rec.placed_at[i] = None
         rec.epoch += 1
         rec.preemptions += 1
+        self._evicted = True
         self.enqueued.discard(rec.job.id)          # an evicted job goes back through the gate
         if rec.job.id not in self.pending:
             self.pending.append(rec.job.id)
@@ -246,7 +260,7 @@ class Simulator:
         team it had just evicted, which then took both back the same way: two such jobs evicted each other for ever."""
         team = rec.job.team
         outstanding = sum(1 for n in rec.nodes if n is None) * rec.job.gpus_per_replica
-        if self.usage.get(team, 0) + outstanding > self.nominal.get(team, 0):
+        if not self._may_evict or self.usage.get(team, 0) + outstanding > self.nominal.get(team, 0):
             return False                               # reclaim only restores a team's own quota
         candidates = [r for r in self.records.values()
                       if self._held(r) and r.job.id not in self.pending and r.job.team != team]
@@ -272,7 +286,7 @@ class Simulator:
         `need` GPUs; lowest priority and most recently started first. Nothing is evicted unless the full set of
         evictions lets `rec` start."""
         scope = self.policy.priority_preemption
-        if scope == "none":
+        if scope == "none" or not self._may_evict:
             return False
         candidates = [r for r in self.records.values()
                       if r is not rec and self._held(r) and r.job.priority < rec.job.priority

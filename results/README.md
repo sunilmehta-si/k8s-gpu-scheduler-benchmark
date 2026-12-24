@@ -16,7 +16,7 @@
 | Stranded GPU-hours <sub>lower is better</sub> | 91.1 | **0.0** | **0.0** | **0.0** |
 | Preempted work (GPU-h) <sub>lower is better</sub> | **0.0** | 19.4 | **0.0** | 72.1 |
 | GPU-h idle while work waited <sub>lower is better</sub> | **1,122.1** | 1,253.7 | 1,184.0 | 1,380.5 |
-| Idle GPUs too small for waiting work <sub>lower is better</sub> | 100.0% | 92.5% | **81.4%** | 85.6% |
+| Idle GPUs too small for waiting work <sub>lower is better</sub> | 100.0% | 92.5% | **81.4%** | 85.8% |
 | Partly used nodes (fragmentation) <sub>lower is better</sub> | 13.2% | 14.1% | 3.9% | **3.7%** |
 | Fairness between teams (Jain) <sub>higher is better</sub> | 0.999 | **0.999** | 0.998 | 0.999 |
 | Fleet cost until the last job finished <sub>lower is better</sub> | $8,546 | $8,546 | $8,546 | $8,546 |
@@ -90,14 +90,14 @@
 | GPU utilisation <sub>higher is better</sub> | **37.2%** | 36.7% | 36.7% | 36.7% |
 | Useful utilisation <sub>higher is better</sub> | 36.7% | 36.7% | 36.7% | **36.7%** |
 | Queue wait p50 (min) <sub>lower is better</sub> | 0.0 | 0.0 | 0.0 | 0.0 |
-| Queue wait p95 (min) <sub>lower is better</sub> | 168.4 | 123.7 | 183.5 | **88.1** |
-| Training wait p95 (min) <sub>lower is better</sub> | 204.0 | 173.7 | 232.5 | **164.9** |
+| Queue wait p95 (min) <sub>lower is better</sub> | 168.4 | 104.8 | 183.5 | **88.1** |
+| Training wait p95 (min) <sub>lower is better</sub> | 204.0 | 170.6 | 232.5 | **164.9** |
 | Notebook wait p95 (min) <sub>lower is better</sub> | **0.0** | **0.0** | 0.7 | **0.0** |
 | Stranded GPU-hours <sub>lower is better</sub> | 129.7 | **0.0** | **0.0** | **0.0** |
 | Preempted work (GPU-h) <sub>lower is better</sub> | **0.0** | 1.6 | **0.0** | 5.7 |
-| GPU-h idle while work waited <sub>lower is better</sub> | 3,277.4 | 3,844.0 | 4,850.3 | **3,252.7** |
-| Idle GPUs too small for waiting work <sub>lower is better</sub> | 100.0% | 98.5% | **92.7%** | 98.0% |
-| Partly used nodes (fragmentation) <sub>lower is better</sub> | 11.8% | 12.2% | 3.3% | **1.9%** |
+| GPU-h idle while work waited <sub>lower is better</sub> | 3,277.4 | 3,827.3 | 4,850.3 | **3,252.7** |
+| Idle GPUs too small for waiting work <sub>lower is better</sub> | 100.0% | 98.0% | **92.7%** | 98.0% |
+| Partly used nodes (fragmentation) <sub>lower is better</sub> | 11.8% | 12.9% | 3.3% | **1.9%** |
 | Fairness between teams (Jain) <sub>higher is better</sub> | 1.000 | 1.000 | 1.000 | 1.000 |
 | Fleet cost until the last job finished <sub>lower is better</sub> | $40,246 | $40,246 | $40,246 | $40,246 |
 | Cost per useful GPU-hour <sub>lower is better</sub> | $4.57 | $4.57 | $4.57 | $4.57 |
@@ -106,14 +106,14 @@
 
 | Team | default | kueue | volcano | kai |
 |---|---|---|---|---|
-| platform | 166.5 | 136.1 | 184.2 | 102.2 |
-| product | 166.7 | 125.8 | 181.9 | 86.0 |
+| platform | 166.5 | 129.8 | 184.2 | 102.2 |
+| product | 166.7 | 94.9 | 181.9 | 86.0 |
 | research | 169.5 | 78.2 | 162.4 | 77.9 |
 
 **GPU cost by team**
 
 | Team | default | kueue | volcano | kai |
 |---|---|---|---|---|
-| platform | $6,520 | $6,438 | $6,706 | $6,336 |
-| product | $5,875 | $5,785 | $6,130 | $5,642 |
-| research | $6,039 | $6,020 | $6,363 | $5,841 |
+| platform | $6,520 | $6,444 | $6,706 | $6,336 |
+| product | $5,875 | $5,798 | $6,130 | $5,642 |
+| research | $6,039 | $6,011 | $6,363 | $5,841 |

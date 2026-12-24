@@ -311,6 +311,33 @@ class PriorityPreemptionTests(unittest.TestCase):
         self.assertEqual(r.preempted_gpu_s, 0)
         self.assertEqual(r.records["urgent"].start, 1000)
 
+    def test_an_evicted_job_moves_at_once_to_a_node_that_has_room(self):
+        mixed = parse({"name": "t", "pools": [{"name": "big", "count": 1, "gpus_per_node": 8},
+                                              {"name": "small", "count": 1, "gpus_per_node": 4}]})
+        # nb sits on the big node (spread) when urgent needs all of it. The small node is empty the whole time, so
+        # nb restarts there the moment it is evicted, not at the next event: that was its own cancelled finish at
+        # 1000, and without it urgent's end at 5010.
+        jobs = [Job("nb", 0, "a", "notebook", 1, 4, 1000, 0, False), Job("urgent", 10, "a", "inference", 1, 8, 5000, 10, False)]
+        r = simulate(mixed, jobs, Policy("p", placement="spread", priority_preemption="global"))
+        nb = r.records["nb"]
+        self.assertEqual((nb.preemptions, nb.nodes, nb.replica_start), (1, ["small-000"], [10]))
+        self.assertEqual(nb.end, 1000)                                # a notebook resumes where it stopped
+        self.assertEqual(r.records["urgent"].start, 10)
+
+    def test_a_reclaimed_borrower_moves_at_once_to_an_idle_node(self):
+        fleet = parse({"name": "t", "pools": [{"name": "h", "count": 1, "gpus_per_node": 8, "gpu_model": "H"},
+                                              {"name": "l", "count": 2, "gpus_per_node": 8, "gpu_model": "L"}]})
+        policy = Policy("r", gang=True, placement="binpack", quotas={"a": 1 / 3, "b": 1 / 3, "c": 1 / 3}, borrowing=True,
+                        reclaim=True)
+        # a2 borrows the H node. b1 can only run there and takes it back; the second L node is idle and team c's quota
+        # unused, so a2 goes on there in the same instant. It used to wait for its own cancelled finish at 1001.
+        jobs = [Job("a1", 0, "a", "inference", 1, 8, 1000, 0, False, "", "L"), Job("a2", 1, "a", "inference", 1, 8, 1000),
+                Job("b1", 60, "b", "training", 1, 8, 100, 0, False, "", "H")]
+        r = simulate(fleet, jobs, policy)
+        a2 = r.records["a2"]
+        self.assertEqual((r.records["b1"].start, a2.preemptions), (60, 1))
+        self.assertEqual((a2.nodes, a2.replica_start, a2.end), (["l-001"], [60], 1001))
+
     def test_no_preemption_means_waiting(self):
         r = simulate(FLEET, self.jobs(), Policy("p"))
         self.assertEqual(r.records["urgent"].start, 1000)

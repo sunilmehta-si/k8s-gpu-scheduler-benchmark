@@ -192,15 +192,15 @@
       "queue_wait": {
         "jobs": 611,
         "p50_min": 0.0,
-        "p95_min": 123.7,
+        "p95_min": 104.8,
         "max_min": 362.7
       },
       "queue_wait_by_kind": {
         "finetune": {
           "jobs": 166,
           "p50_min": 0.0,
-          "p95_min": 30.9,
-          "max_min": 155.4
+          "p95_min": 25.9,
+          "max_min": 104.8
         },
         "inference": {
           "jobs": 122,
@@ -217,15 +217,15 @@
         "training": {
           "jobs": 85,
           "p50_min": 77.0,
-          "p95_min": 173.7,
+          "p95_min": 170.6,
           "max_min": 362.7
         }
       },
       "fragmentation": {
-        "idle_while_waiting_gpu_h": 3844.0,
-        "stranded_by_size": 0.9847,
-        "scattered_free": 0.0897,
-        "partial_nodes": 0.1221
+        "idle_while_waiting_gpu_h": 3827.3,
+        "stranded_by_size": 0.9797,
+        "scattered_free": 0.0933,
+        "partial_nodes": 0.1292
       },
       "fairness": {
         "jain_service": 0.9999,
@@ -234,29 +234,29 @@
           "platform": {
             "jobs": 168,
             "requested_gpu_h": 2963.6,
-            "service": 0.9401,
+            "service": 0.9432,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 3,
             "p50_min": 0.0,
-            "p95_min": 136.1,
+            "p95_min": 129.8,
             "max_min": 218.1
           },
           "product": {
             "jobs": 207,
             "requested_gpu_h": 2782.9,
-            "service": 0.9313,
+            "service": 0.9361,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
             "p50_min": 0.0,
-            "p95_min": 125.8,
+            "p95_min": 94.9,
             "max_min": 360.6
           },
           "research": {
             "jobs": 236,
             "requested_gpu_h": 3063.6,
-            "service": 0.9554,
+            "service": 0.9574,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 0,
@@ -268,26 +268,26 @@
       },
       "cost": {
         "total": 40246.41,
-        "idle": 22004.34,
+        "idle": 21993.05,
         "stranded": 0.0,
         "preempted_work": 3.85,
         "per_useful_gpu_h": 4.568,
         "by_team": {
-          "platform": 6437.67,
-          "product": 5784.85,
-          "research": 6019.54
+          "platform": 6443.92,
+          "product": 5798.32,
+          "research": 6011.12
         },
         "by_model": {
           "llama-70b": 6298.7,
           "mixtral-8x22b": 5150.53,
           "vision-encoder": 3861.79,
-          "chat-api": 568.83,
-          "embed-api": 564.44,
-          "qwen-14b-lora": 512.2,
-          "rerank-api": 488.3,
-          "embedder": 344.89,
-          "llama-8b-lora": 316.04,
-          "notebook": 136.34
+          "embed-api": 580.35,
+          "chat-api": 574.4,
+          "qwen-14b-lora": 513.35,
+          "rerank-api": 480.91,
+          "embedder": 337.43,
+          "llama-8b-lora": 323.92,
+          "notebook": 131.97
         }
       }
     },
@@ -477,7 +477,7 @@
       },
       "fragmentation": {
         "idle_while_waiting_gpu_h": 3252.7,
-        "stranded_by_size": 0.9797,
+        "stranded_by_size": 0.9802,
         "scattered_free": 0.0075,
         "partial_nodes": 0.0191
       },
@@ -488,7 +488,7 @@
           "platform": {
             "jobs": 168,
             "requested_gpu_h": 2963.6,
-            "service": 0.944,
+            "service": 0.9441,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 2,

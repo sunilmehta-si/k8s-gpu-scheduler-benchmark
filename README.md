@@ -58,7 +58,8 @@ What happened, from the recorded placements (`gsb timeline`):
 
 At fleet scale, in simulation (256 GPUs, 131 jobs per trace, [ten traces](results/sweep-mixed-256-tuned.md)), the
 saving is smaller but holds for every stack: GPU bin-packing lowers the mean cost per useful GPU-hour from $5.31 to
-$5.21 for the default scheduler, $5.11 to $4.92 for Kueue and $5.12 to $4.92 for Volcano, which matches KAI's $4.92.
+$5.21 for the default scheduler, $5.08 to $4.93 for Kueue and $5.12 to $4.92 for Volcano, within a cent of KAI's
+$4.93.
 
 Three more things the numbers say:
 
@@ -71,9 +72,9 @@ Three more things the numbers say:
   30-minute checkpoints.
 - **At data-centre scale the stacks separate on waiting, not cost.** On the 1,024-GPU fleet (256 nodes, 611 jobs,
   [results](results/README.md)), every stack finishes in 23.5 h at $4.57 per useful GPU-hour. What differs is
-  queue wait p95 (88 min with KAI, 124 with Kueue, 168 with the default scheduler, 184 with Volcano), the 130
+  queue wait p95 (88 min with KAI, 105 with Kueue, 168 with the default scheduler, 184 with Volcano), the 130
   GPU-hours the default scheduler strands in half-placed gangs, and fragmentation: 1.9% of nodes partly used
-  with KAI against 12% with the default scheduler and Kueue.
+  with KAI against 12% with the default scheduler and 13% with Kueue.
 
 ## Checked against the real schedulers
 
