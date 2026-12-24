@@ -48,6 +48,8 @@ class TraceSpec:
     max_gpus_per_node: int = 8
     max_job_gpus: int = 0          # cap on replicas x GPUs per job (0 = no cap); keep it below the fleet size
     pin_training: str = ""         # GPU model that training jobs require (e.g. the H100 pool); empty = any
+    pin_gpus_per_node: int = 0     # the largest node of that model, and
+    pin_total_gpus: int = 0        # all its GPUs: a pinned job has only those nodes to fit (0 = the fleet's limits)
     seed: int = 7
 
 
@@ -76,8 +78,14 @@ def generate(spec: TraceSpec) -> list[Job]:
         kind = rng.choices(kinds, weights=kind_weights)[0]
         shape = spec.shapes[kind]
         replicas = _pick(rng, shape.replicas)
-        gpus = min(_pick(rng, shape.gpus_per_replica), spec.max_gpus_per_node)
-        while spec.max_job_gpus and replicas > 1 and replicas * gpus > spec.max_job_gpus:
+        node_gpus, job_gpus = spec.max_gpus_per_node, spec.max_job_gpus
+        if kind == "training" and spec.pin_training:
+            # Sized for the whole fleet, a job pinned to a pool of smaller nodes asked for more GPUs per replica than
+            # any of them has, and gsb simulate refused the trace gsb trace generate had just written.
+            node_gpus = min(node_gpus, spec.pin_gpus_per_node or node_gpus)
+            job_gpus = min((cap for cap in (job_gpus, spec.pin_total_gpus) if cap), default=0)
+        gpus = min(_pick(rng, shape.gpus_per_replica), node_gpus)
+        while job_gpus and replicas > 1 and replicas * gpus > job_gpus:
             replicas //= 2          # a job bigger than the cap could never be placed, so shrink it
         minutes = shape.median_minutes * math.exp(rng.gauss(0, shape.sigma))
         n += 1

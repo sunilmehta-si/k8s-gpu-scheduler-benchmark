@@ -44,8 +44,8 @@
 <rect class="b" x="90" y="359" width="303" height="16" rx="3"/>
 <text class="v" x="399" y="371">168 min</text>
 <text class="n" x="82" y="395" text-anchor="end">kueue</text>
-<rect class="b" x="90" y="383" width="222" height="16" rx="3"/>
-<text class="v" x="318" y="395">124 min</text>
+<rect class="b" x="90" y="383" width="188" height="16" rx="3"/>
+<text class="v" x="284" y="395">105 min</text>
 <text class="n" x="82" y="419" text-anchor="end">volcano</text>
 <rect class="b" x="90" y="407" width="330" height="16" rx="3"/>
 <text class="v" x="426" y="419">184 min</text>

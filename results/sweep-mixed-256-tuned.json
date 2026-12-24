@@ -112,20 +112,20 @@
     },
     "kueue": {
       "makespan_h": {
-        "mean": 21.321,
-        "stdev": 6.5363,
+        "mean": 21.173,
+        "stdev": 6.6112,
         "min": 11.86,
         "max": 35.56
       },
       "useful_utilisation": {
-        "mean": 0.3487,
-        "stdev": 0.0683,
+        "mean": 0.3523,
+        "stdev": 0.0715,
         "min": 0.1793,
         "max": 0.4325
       },
       "queue_wait_p95_min": {
-        "mean": 102.58,
-        "stdev": 105.8498,
+        "mean": 102.19,
+        "stdev": 105.3913,
         "min": 0.0,
         "max": 357.1
       },
@@ -136,40 +136,40 @@
         "max": 0.0
       },
       "preempted_gpu_h": {
-        "mean": 9.89,
-        "stdev": 8.6069,
+        "mean": 10.79,
+        "stdev": 8.9587,
         "min": 0.0,
         "max": 26.8
       },
       "cost_per_useful_gpu_h": {
-        "mean": 5.1093,
-        "stdev": 1.4924,
+        "mean": 5.0752,
+        "stdev": 1.5145,
         "min": 3.899,
         "max": 9.341
       },
       "fairness": {
         "mean": 0.9995,
-        "stdev": 0.0007,
-        "min": 0.9975,
+        "stdev": 0.0008,
+        "min": 0.9973,
         "max": 1.0
       }
     },
     "kueue-binpack": {
       "makespan_h": {
-        "mean": 20.311,
-        "stdev": 6.3101,
+        "mean": 20.355,
+        "stdev": 6.333,
         "min": 11.86,
         "max": 35.82
       },
       "useful_utilisation": {
-        "mean": 0.3717,
-        "stdev": 0.0878,
+        "mean": 0.3708,
+        "stdev": 0.087,
         "min": 0.1793,
         "max": 0.5032
       },
       "queue_wait_p95_min": {
-        "mean": 97.52,
-        "stdev": 91.3273,
+        "mean": 98.7,
+        "stdev": 90.9704,
         "min": 0.0,
         "max": 280.9
       },
@@ -180,20 +180,20 @@
         "max": 0.0
       },
       "preempted_gpu_h": {
-        "mean": 24.76,
-        "stdev": 22.4574,
+        "mean": 24.74,
+        "stdev": 22.6338,
         "min": 0.0,
         "max": 72.1
       },
       "cost_per_useful_gpu_h": {
-        "mean": 4.919,
-        "stdev": 1.6148,
+        "mean": 4.926,
+        "stdev": 1.6096,
         "min": 3.373,
         "max": 9.341
       },
       "fairness": {
         "mean": 0.9995,
-        "stdev": 0.0005,
+        "stdev": 0.0004,
         "min": 0.9986,
         "max": 1.0
       }
@@ -288,20 +288,20 @@
     },
     "kai": {
       "makespan_h": {
-        "mean": 20.311,
-        "stdev": 6.3101,
+        "mean": 20.355,
+        "stdev": 6.333,
         "min": 11.86,
         "max": 35.82
       },
       "useful_utilisation": {
-        "mean": 0.3717,
-        "stdev": 0.0878,
+        "mean": 0.3708,
+        "stdev": 0.087,
         "min": 0.1793,
         "max": 0.5032
       },
       "queue_wait_p95_min": {
-        "mean": 97.52,
-        "stdev": 91.3273,
+        "mean": 98.7,
+        "stdev": 90.9704,
         "min": 0.0,
         "max": 280.9
       },
@@ -312,20 +312,20 @@
         "max": 0.0
       },
       "preempted_gpu_h": {
-        "mean": 24.76,
-        "stdev": 22.4574,
+        "mean": 24.74,
+        "stdev": 22.6338,
         "min": 0.0,
         "max": 72.1
       },
       "cost_per_useful_gpu_h": {
-        "mean": 4.919,
-        "stdev": 1.6148,
+        "mean": 4.926,
+        "stdev": 1.6096,
         "min": 3.373,
         "max": 9.341
       },
       "fairness": {
         "mean": 0.9995,
-        "stdev": 0.0005,
+        "stdev": 0.0004,
         "min": 0.9986,
         "max": 1.0
       }
@@ -434,12 +434,12 @@
         },
         "kueue": {
           "makespan_h": 22.6,
-          "useful_utilisation": 0.3598,
-          "queue_wait_p95_min": 228.5,
+          "useful_utilisation": 0.3601,
+          "queue_wait_p95_min": 224.6,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 9.6,
+          "preempted_gpu_h": 11.5,
           "cost_per_useful_gpu_h": 4.677,
-          "fairness": 1.0
+          "fairness": 0.9999
         },
         "kueue-binpack": {
           "makespan_h": 22.6,
@@ -571,13 +571,13 @@
           "fairness": 0.9992
         },
         "kueue": {
-          "makespan_h": 18.66,
-          "useful_utilisation": 0.3952,
+          "makespan_h": 17.18,
+          "useful_utilisation": 0.4294,
           "queue_wait_p95_min": 82.5,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 22.1,
-          "cost_per_useful_gpu_h": 4.289,
-          "fairness": 0.9997
+          "preempted_gpu_h": 22.4,
+          "cost_per_useful_gpu_h": 3.948,
+          "fairness": 0.9996
         },
         "kueue-binpack": {
           "makespan_h": 14.68,
@@ -641,19 +641,19 @@
         },
         "kueue": {
           "makespan_h": 16.12,
-          "useful_utilisation": 0.4185,
+          "useful_utilisation": 0.4201,
           "queue_wait_p95_min": 83.9,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 10.9,
+          "preempted_gpu_h": 17.7,
           "cost_per_useful_gpu_h": 4.028,
-          "fairness": 1.0
+          "fairness": 0.9999
         },
         "kueue-binpack": {
           "makespan_h": 16.12,
-          "useful_utilisation": 0.421,
-          "queue_wait_p95_min": 57.4,
+          "useful_utilisation": 0.4207,
+          "queue_wait_p95_min": 72.5,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 21.3,
+          "preempted_gpu_h": 19.9,
           "cost_per_useful_gpu_h": 4.028,
           "fairness": 0.9999
         },
@@ -677,10 +677,10 @@
         },
         "kai": {
           "makespan_h": 16.12,
-          "useful_utilisation": 0.421,
-          "queue_wait_p95_min": 57.4,
+          "useful_utilisation": 0.4207,
+          "queue_wait_p95_min": 72.5,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 21.3,
+          "preempted_gpu_h": 19.9,
           "cost_per_useful_gpu_h": 4.028,
           "fairness": 0.9999
         }
@@ -715,7 +715,7 @@
           "stranded_gpu_h": 0.0,
           "preempted_gpu_h": 3.0,
           "cost_per_useful_gpu_h": 5.026,
-          "fairness": 0.9975
+          "fairness": 0.9973
         },
         "kueue-binpack": {
           "makespan_h": 35.82,
@@ -926,12 +926,12 @@
         },
         "kueue-binpack": {
           "makespan_h": 23.21,
-          "useful_utilisation": 0.3514,
-          "queue_wait_p95_min": 46.6,
+          "useful_utilisation": 0.3515,
+          "queue_wait_p95_min": 43.3,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 59.1,
+          "preempted_gpu_h": 60.1,
           "cost_per_useful_gpu_h": 4.906,
-          "fairness": 0.9991
+          "fairness": 0.9992
         },
         "volcano": {
           "makespan_h": 25.55,
@@ -953,12 +953,12 @@
         },
         "kai": {
           "makespan_h": 23.21,
-          "useful_utilisation": 0.3514,
-          "queue_wait_p95_min": 46.6,
+          "useful_utilisation": 0.3515,
+          "queue_wait_p95_min": 43.3,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 59.1,
+          "preempted_gpu_h": 60.1,
           "cost_per_useful_gpu_h": 4.906,
-          "fairness": 0.9991
+          "fairness": 0.9992
         }
       }
     },
@@ -994,12 +994,12 @@
           "fairness": 0.9993
         },
         "kueue-binpack": {
-          "makespan_h": 23.41,
-          "useful_utilisation": 0.4577,
+          "makespan_h": 23.85,
+          "useful_utilisation": 0.4493,
           "queue_wait_p95_min": 160.8,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 20.2,
-          "cost_per_useful_gpu_h": 3.686,
+          "preempted_gpu_h": 20.4,
+          "cost_per_useful_gpu_h": 3.756,
           "fairness": 0.999
         },
         "volcano": {
@@ -1021,12 +1021,12 @@
           "fairness": 0.9996
         },
         "kai": {
-          "makespan_h": 23.41,
-          "useful_utilisation": 0.4577,
+          "makespan_h": 23.85,
+          "useful_utilisation": 0.4493,
           "queue_wait_p95_min": 160.8,
           "stranded_gpu_h": 0.0,
-          "preempted_gpu_h": 20.2,
-          "cost_per_useful_gpu_h": 3.686,
+          "preempted_gpu_h": 20.4,
+          "cost_per_useful_gpu_h": 3.756,
           "fairness": 0.999
         }
       }

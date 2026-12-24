@@ -181,6 +181,40 @@ class ReclaimTests(unittest.TestCase):
         self.assertEqual(r.records["a1"].preemptions, 0)          # team a is inside its quota
         self.assertEqual(r.records["b2"].start, 100)
 
+    def test_reclaim_counts_only_the_replicas_a_borrower_still_runs(self):
+        # Team a borrows all of team b's node: svc's replicas ran 0-100 and 50-150, and a2 took the GPUs the first one
+        # left. At 120 team b wants its 8 GPUs back. Evicting svc frees 4 of them, not 8, so reclaim goes on to a0.
+        jobs = [job("a0", team="a", duration=1000), job("b0", team="b", gpus=4, duration=50),
+                Job("svc", 0, "a", "inference", 2, 4, 100, 0, False), Job("a2", 110, "a", "inference", 1, 4, 1000, 5, False),
+                job("b1", team="b", arrival=120)]
+        r = simulate(FLEET, jobs, self.POLICY)
+        self.assertEqual(r.records["b1"].start, 120)                  # it was 150: svc was evicted and b1 still did not fit
+        self.assertEqual(r.records["a0"].preemptions, 1)
+
+    def test_two_borrowing_jobs_do_not_reclaim_from_each_other_for_ever(self):
+        from gpu_sched_bench.sim.engine import Simulator
+        # Each job wants both nodes: one within its team's quota, one borrowed. a holds both when b arrives. If b's
+        # first replica reclaimed a node, its second would borrow the node that eviction also freed, a would take
+        # both back the same way, and neither would ever get through its 100 s.
+        jobs = [Job("a", 0, "a", "training", 2, 8, 100, 0, False), Job("b", 1, "b", "training", 2, 8, 100, 0, False)]
+        sim = Simulator(FLEET, jobs, self.POLICY)
+        passes, schedule = [], sim._schedule
+
+        def counted():
+            passes.append(sim.now)
+            self.assertLess(len(passes), 100, "the jobs keep evicting each other")
+            schedule()
+        sim._schedule = counted
+        r = sim.run()
+        self.assertEqual((r.records["a"].end, r.records["b"].end), (100, 200))   # b needs to borrow, so it waits for a
+        self.assertEqual((r.records["a"].preemptions, r.records["b"].preemptions), (0, 0))
+
+    def test_a_job_that_fits_its_quota_whole_still_reclaims_replica_by_replica(self):
+        # b's two 4-GPU replicas are exactly its quota, so each takes its GPUs back from the borrower.
+        jobs = [job("a1", team="a"), job("a2", team="a", arrival=1), Job("b", 30, "b", "inference", 2, 4, 100, 0, False)]
+        r = simulate(FLEET, jobs, self.POLICY)
+        self.assertEqual((r.records["b"].start, r.records["a2"].preemptions), (30, 1))
+
     def test_reclaim_requires_borrowing(self):
         with self.assertRaises(ValueError):
             Policy("bad", quotas={"a": 1.0}, reclaim=True)
@@ -238,6 +272,71 @@ class PriorityPreemptionTests(unittest.TestCase):
         self.assertEqual(during_urgent, [[0]])                        # all 8 GPUs busy, none counted twice
         self.assertEqual(r.records["inf"].replica_end[0], 100)        # the finished replica keeps its result
         self.assertEqual(r.records["inf"].end, 160)                   # resumes its last 30 s after urgent (120-130)
+
+    def test_a_finished_replica_is_not_counted_as_gpus_an_eviction_would_free(self):
+        one = parse({"name": "t", "pools": [{"name": "n", "count": 1, "gpus_per_node": 8}]})
+        # keep holds 4 GPUs; inf's first replica runs 0-100 and its second, behind the blocker, 50-150. At 120 two
+        # GPUs are free and urgent needs 6: evicting inf frees 2 more, not 4, so keep has to go as well.
+        jobs = [Job("keep", 0, "a", "inference", 1, 4, 1000, 10, False), Job("blocker", 0, "a", "notebook", 1, 2, 50, 0, False),
+                Job("inf", 0, "a", "inference", 2, 2, 100, 0, False), Job("urgent", 120, "a", "inference", 1, 6, 10, 20, False)]
+        r = simulate(one, jobs, Policy("p", priority_preemption="global"))
+        self.assertEqual(r.records["urgent"].start, 120)              # it was 180: inf was evicted and urgent still did not fit
+        self.assertEqual((r.records["inf"].preemptions, r.records["keep"].preemptions), (1, 1))
+
+    def test_a_job_whose_placed_replicas_all_finished_is_not_evicted(self):
+        one = parse({"name": "t", "pools": [{"name": "n", "count": 1, "gpus_per_node": 8}]})
+        # low's first replica ran 0-10 next to keep, and mid took its GPUs as it ended, ahead of low's second replica.
+        # When urgent arrives low holds nothing: it is not evicted, and its finished replica frees no GPUs.
+        jobs = [Job("keep", 0, "a", "inference", 1, 4, 1000, 10, False), Job("low", 0, "a", "notebook", 2, 4, 10, 0, False),
+                Job("mid", 10, "a", "notebook", 1, 4, 1000, 5, False), Job("urgent", 20, "a", "inference", 1, 8, 10, 20, False)]
+        r = simulate(one, jobs, Policy("p", priority_preemption="global"))
+        self.assertEqual(r.records["urgent"].start, 20)               # mid and keep make room; it was 30
+        self.assertEqual([r.records[j].preemptions for j in ("low", "mid", "keep")], [0, 1, 1])
+
+    def test_preemption_goes_on_until_the_team_quota_admits_the_job_too(self):
+        # Team a is at its 8-GPU quota with low1 (2 GPUs) and low2 (6). Evicting low2 alone leaves a whole node free,
+        # but urgent's 8 GPUs are still over the quota until low1 goes as well.
+        jobs = [job("low1", gpus=2, duration=1000), job("low2", gpus=6, duration=1000, arrival=1),
+                Job("urgent", 10, "a", "inference", 1, 8, 100, 10, False)]
+        r = simulate(FLEET, jobs, Policy("q", gang=True, quotas={"a": 0.5, "b": 0.5}, priority_preemption="team"))
+        self.assertEqual(r.records["urgent"].start, 10)               # it was 1000: low2 was evicted and urgent not admitted
+        self.assertEqual((r.records["low1"].preemptions, r.records["low2"].preemptions), (1, 1))
+
+    def test_nothing_is_evicted_for_a_job_its_quota_still_refuses(self):
+        # Team a's quota is full with a1. Evicting team b's job would free a node, and urgent still could not start.
+        jobs = [Job("a1", 0, "a", "inference", 1, 8, 1000, 10, False), job("b1", team="b"),
+                Job("urgent", 10, "a", "inference", 1, 8, 100, 10, False)]
+        r = simulate(FLEET, jobs, Policy("q", gang=True, quotas={"a": 0.5, "b": 0.5}, priority_preemption="global"))
+        self.assertEqual((r.records["b1"].preemptions, r.records["b1"].end), (0, 100))
+        self.assertEqual(r.preempted_gpu_s, 0)
+        self.assertEqual(r.records["urgent"].start, 1000)
+
+    def test_an_evicted_job_moves_at_once_to_a_node_that_has_room(self):
+        mixed = parse({"name": "t", "pools": [{"name": "big", "count": 1, "gpus_per_node": 8},
+                                              {"name": "small", "count": 1, "gpus_per_node": 4}]})
+        # nb sits on the big node (spread) when urgent needs all of it. The small node is empty the whole time, so
+        # nb restarts there the moment it is evicted, not at the next event: that was its own cancelled finish at
+        # 1000, and without it urgent's end at 5010.
+        jobs = [Job("nb", 0, "a", "notebook", 1, 4, 1000, 0, False), Job("urgent", 10, "a", "inference", 1, 8, 5000, 10, False)]
+        r = simulate(mixed, jobs, Policy("p", placement="spread", priority_preemption="global"))
+        nb = r.records["nb"]
+        self.assertEqual((nb.preemptions, nb.nodes, nb.replica_start), (1, ["small-000"], [10]))
+        self.assertEqual(nb.end, 1000)                                # a notebook resumes where it stopped
+        self.assertEqual(r.records["urgent"].start, 10)
+
+    def test_a_reclaimed_borrower_moves_at_once_to_an_idle_node(self):
+        fleet = parse({"name": "t", "pools": [{"name": "h", "count": 1, "gpus_per_node": 8, "gpu_model": "H"},
+                                              {"name": "l", "count": 2, "gpus_per_node": 8, "gpu_model": "L"}]})
+        policy = Policy("r", gang=True, placement="binpack", quotas={"a": 1 / 3, "b": 1 / 3, "c": 1 / 3}, borrowing=True,
+                        reclaim=True)
+        # a2 borrows the H node. b1 can only run there and takes it back; the second L node is idle and team c's quota
+        # unused, so a2 goes on there in the same instant. It used to wait for its own cancelled finish at 1001.
+        jobs = [Job("a1", 0, "a", "inference", 1, 8, 1000, 0, False, "", "L"), Job("a2", 1, "a", "inference", 1, 8, 1000),
+                Job("b1", 60, "b", "training", 1, 8, 100, 0, False, "", "H")]
+        r = simulate(fleet, jobs, policy)
+        a2 = r.records["a2"]
+        self.assertEqual((r.records["b1"].start, a2.preemptions), (60, 1))
+        self.assertEqual((a2.nodes, a2.replica_start, a2.end), (["l-001"], [60], 1001))
 
     def test_no_preemption_means_waiting(self):
         r = simulate(FLEET, self.jobs(), Policy("p"))

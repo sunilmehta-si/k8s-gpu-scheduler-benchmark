@@ -477,7 +477,7 @@
       },
       "fragmentation": {
         "idle_while_waiting_gpu_h": 1380.5,
-        "stranded_by_size": 0.8563,
+        "stranded_by_size": 0.8575,
         "scattered_free": 0.0166,
         "partial_nodes": 0.037
       },
@@ -499,7 +499,7 @@
           "product": {
             "jobs": 51,
             "requested_gpu_h": 936.5,
-            "service": 0.9193,
+            "service": 0.9195,
             "served_share": 1.0,
             "never_started": 0,
             "preemptions": 3,

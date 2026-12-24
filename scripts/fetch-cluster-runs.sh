@@ -16,6 +16,7 @@ ids=$(gh run list --repo "$repo" --workflow cluster --branch "$branch" --status 
 for id in $ids; do
   [ -d "$out/$id" ] && continue
   echo "fetching run $id" >&2
+  rm -rf "$out/$id.partial"     # left by a fetch that was cut off: gh refuses to write over its files
   gh run download "$id" --repo "$repo" --dir "$out/$id.partial" --pattern 'cluster-*'
   mv "$out/$id.partial" "$out/$id"
 done

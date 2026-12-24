@@ -38,9 +38,11 @@ Why placement differs from what each project's docs suggest is explained, with s
 draw; sweeps vary the seed.
 
 Victims of any preemption are the lowest-priority, most recently placed jobs, and nothing is evicted unless the
-evictions let the waiting job start. Training and fine-tunes resume from their last 30-minute checkpoint; inference
-and notebooks resume where they stopped. Jobs that require a GPU model (`gpu_model` in the trace) are only placed on
-nodes of that model.
+evictions let the waiting job start. A job reclaims borrowed GPUs only when everything it still needs fits in its
+team's quota; one that would have to borrow as well waits. An evicted job is placed again in the same moment if a
+node has room for it, without evicting anything in turn. Training and fine-tunes resume from their last 30-minute
+checkpoint; inference and notebooks resume where they stopped. Jobs that require a GPU model (`gpu_model` in the
+trace) are only placed on nodes of that model.
 
 Pod-by-pod scheduling queues pods by priority, then creation time. Controllers create a job's pods one after another,
 so pods of jobs submitted together interleave, and that's how half-placed gangs and deadlocks happen.

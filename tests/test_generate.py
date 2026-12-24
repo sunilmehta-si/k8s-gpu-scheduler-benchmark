@@ -31,6 +31,30 @@ class PinTrainingTests(unittest.TestCase):
         self.assertTrue(all(j.gpu_model == "" for j in jobs if j.kind != "training"))
         self.assertEqual([j.id for j in jobs], [j.id for j in generate(TraceSpec(hours=12, jobs_per_hour=20, seed=4))])
 
+    def test_pinned_training_is_sized_for_the_nodes_it_is_pinned_to(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        from gpu_sched_bench.fleet import load as load_fleet
+        from gpu_sched_bench.trace import check_fits, load as load_trace
+        root = Path(__file__).resolve().parents[1]
+        fleet = load_fleet(root / "fleets/lab-32.yaml")          # two 8-GPU H100 nodes, four 4-GPU L40S nodes
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            out = str(Path(tmp) / "trace.jsonl")
+            argv = ["trace", "generate", "--fleet", str(root / "fleets/lab-32.yaml"), "--pin-training", "NVIDIA-L40S",
+                    "--max-job-share", "1", "-o", out]
+            self.assertEqual(main(argv), 0)
+            jobs = load_trace(out)
+            check_fits(jobs, fleet.max_gpus_per_node, fleet.max_gpus_by_model)   # gsb simulate refused this trace
+            training = [j for j in jobs if j.kind == "training"]
+            self.assertTrue(training)
+            self.assertEqual({j.gpus_per_replica for j in training}, {4})        # an L40S node has 4 GPUs, not 8
+            self.assertLessEqual(max(j.gpus for j in training), 16)              # and the fleet has 16 L40S GPUs
+            self.assertIn(8, {j.gpus_per_replica for j in jobs if j.kind == "finetune"})   # the others may use any node
+
     def test_cli_rejects_a_model_the_fleet_lacks(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout

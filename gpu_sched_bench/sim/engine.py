@@ -106,6 +106,8 @@ class Simulator:
         self.usage: dict[str, int] = {}
         self.allocated_gpu_s = self.stranded_gpu_s = self.preempted_gpu_s = 0.0
         self.samples: list[tuple[float, float, list[int], int]] = []
+        self._evicted = False               # set by an eviction: its victim gets a second pass at the same moment,
+        self._may_evict = True              # in which nothing is evicted
 
     def _push(self, t: float, kind: int, job_id: str, replica: int, epoch: int) -> None:
         self._seq += 1
@@ -138,20 +140,22 @@ class Simulator:
         # spread: the node with the most free GPUs; ties broken by name for determinism
         return min(fits, key=lambda n: (-free[n.name], n.name)).name
 
-    def _admissible(self, team: str, need: int) -> bool:
+    def _admissible(self, team: str, need: int, usage: dict[str, int] | None = None) -> bool:
         """Quota check at admission. A team may always use its nominal quota; with borrowing it may also use
-        GPUs other teams are entitled to but not using. Teams without a quota can only borrow."""
+        GPUs other teams are entitled to but not using. Teams without a quota can only borrow.
+        `usage` is the teams' GPUs in use when it is not the current one: what a planned eviction would leave."""
         if not self.nominal:
             return True
-        used = self.usage.get(team, 0)
+        usage = self.usage if usage is None else usage
+        used = usage.get(team, 0)
         over = used + need - self.nominal.get(team, 0)
         if over <= 0:
             return True
         if not self.policy.borrowing:
             return False
-        lendable = sum(max(0, q - self.usage.get(t, 0)) for t, q in self.nominal.items() if t != team)
-        borrowed_by_others = sum(max(0, self.usage.get(t, 0) - self.nominal.get(t, 0))
-                                 for t in set(self.usage) | set(self.nominal) if t != team)
+        lendable = sum(max(0, q - usage.get(t, 0)) for t, q in self.nominal.items() if t != team)
+        borrowed_by_others = sum(max(0, usage.get(t, 0) - self.nominal.get(t, 0))
+                                 for t in set(usage) | set(self.nominal) if t != team)
         return over <= lendable - borrowed_by_others
 
     def _place_replica(self, rec: JobRecord, i: int, node: str) -> None:
@@ -171,6 +175,17 @@ class Simulator:
         self._push(self.now + rec.remaining[i], FINISH, rec.job.id, i, rec.epoch)
 
     def _schedule(self) -> None:
+        self._evicted, self._may_evict = False, True
+        self._schedule_pass()
+        if self._evicted:
+            # An eviction queues its victim again after the pass has chosen what to look at. A real scheduler places
+            # an evicted pod again at once if a node has room; here the victim waited for the next event, whenever
+            # that was, next to nodes that could take it. This second pass places what now fits and evicts nothing,
+            # so it cannot set off another round.
+            self._may_evict = False
+            self._schedule_pass()
+
+    def _schedule_pass(self) -> None:
         if self.policy.gang or self.policy.queue == "strict" or self.nominal:
             self._schedule_jobs()
         else:
@@ -224,19 +239,31 @@ class Simulator:
                 rec.nodes[i] = rec.replica_start[i] = rec.held_since[i] = rec.placed_at[i] = None
         rec.epoch += 1
         rec.preemptions += 1
+        self._evicted = True
         self.enqueued.discard(rec.job.id)          # an evicted job goes back through the gate
         if rec.job.id not in self.pending:
             self.pending.append(rec.job.id)
 
-    def _reclaim_for(self, rec: JobRecord, need: int, fits) -> bool:
+    @staticmethod
+    def _held(rec: JobRecord) -> list[str]:
+        """The node of every replica that holds GPUs now: placed and not finished. A finished replica keeps its node
+        in the record, but its GPUs went back when it ended, so evicting the job frees nothing for it."""
+        return [node for node, end in zip(rec.nodes, rec.replica_end) if node is not None and end is None]
+
+    def _reclaim_for(self, rec: JobRecord, fits) -> bool:
         """Evict borrowers (lowest priority, most recently started first) until `rec` is admissible and fits.
         Only jobs of teams above their nominal quota are victims, and only while their team stays above it.
-        Nothing is evicted unless the full set of evictions would let `rec` start."""
+        Nothing is evicted unless the full set of evictions would let `rec` start.
+
+        A job reclaims only when everything it still needs fits in its team's quota, as a Kueue workload that has to
+        borrow does not preempt. Checked a replica at a time, a job reclaimed one node and borrowed the next from the
+        team it had just evicted, which then took both back the same way: two such jobs evicted each other for ever."""
         team = rec.job.team
-        if self.usage.get(team, 0) + need > self.nominal.get(team, 0):
+        outstanding = sum(1 for n in rec.nodes if n is None) * rec.job.gpus_per_replica
+        if not self._may_evict or self.usage.get(team, 0) + outstanding > self.nominal.get(team, 0):
             return False                               # reclaim only restores a team's own quota
         candidates = [r for r in self.records.values()
-                      if r.placed and r.end is None and r.job.id not in self.pending and r.job.team != team]
+                      if self._held(r) and r.job.id not in self.pending and r.job.team != team]
         candidates.sort(key=lambda r: (r.job.priority, -(r.start or 0), r.job.id))
         free = {n.name: n.free for n in self.nodes}
         usage = dict(self.usage)
@@ -245,34 +272,37 @@ class Simulator:
             if usage.get(v.job.team, 0) <= self.nominal.get(v.job.team, 0):
                 continue                               # that team is not borrowing (any more): leave it alone
             victims.append(v)
-            usage[v.job.team] -= sum(v.job.gpus_per_replica for x in v.nodes if x is not None)
-            for x in v.nodes:
-                if x is not None:
-                    free[x] += v.job.gpus_per_replica
+            for x in self._held(v):
+                usage[v.job.team] -= v.job.gpus_per_replica
+                free[x] += v.job.gpus_per_replica
             if fits(free):
                 for victim in victims:
                     self._preempt(victim)
                 return True
         return False
 
-    def _preempt_lower(self, rec: JobRecord, fits) -> bool:
-        """Evict lower-priority jobs (in the same team, or anywhere) until `rec` fits; lowest priority and most
-        recently started first. Nothing is evicted unless the full set of evictions lets `rec` start."""
+    def _preempt_lower(self, rec: JobRecord, need: int, fits) -> bool:
+        """Evict lower-priority jobs (in the same team, or anywhere) until `rec` fits and its team's quota admits the
+        `need` GPUs; lowest priority and most recently started first. Nothing is evicted unless the full set of
+        evictions lets `rec` start."""
         scope = self.policy.priority_preemption
-        if scope == "none":
+        if scope == "none" or not self._may_evict:
             return False
         candidates = [r for r in self.records.values()
-                      if r is not rec and r.placed and r.end is None and r.job.priority < rec.job.priority
+                      if r is not rec and self._held(r) and r.job.priority < rec.job.priority
                       and (scope == "global" or r.job.team == rec.job.team)]
         candidates.sort(key=lambda r: (r.job.priority, -max((t for t in r.placed_at if t is not None), default=0), r.job.id))
         free = {n.name: n.free for n in self.nodes}
+        usage = dict(self.usage)
         victims = []
         for v in candidates:
             victims.append(v)
-            for x in v.nodes:
-                if x is not None:
-                    free[x] += v.job.gpus_per_replica
-            if fits(free):
+            for x in self._held(v):
+                usage[v.job.team] -= v.job.gpus_per_replica
+                free[x] += v.job.gpus_per_replica
+            # Room on a node is not enough: evicting a job and then refusing `rec` on quota would evict it for nothing,
+            # at every scheduling pass.
+            if fits(free) and self._admissible(rec.job.team, need, usage):
                 for victim in victims:
                     self._preempt(victim)
                 return True
@@ -307,10 +337,10 @@ class Simulator:
                 need = unplaced * rec.job.gpus_per_replica
                 plan = self._fit_all(rec) if self._admissible(rec.job.team, need) else None
                 if plan is None and self.policy.reclaim and \
-                        self._reclaim_for(rec, need, lambda free: self._fit_all(rec, free) is not None):
+                        self._reclaim_for(rec, lambda free: self._fit_all(rec, free) is not None):
                     plan = self._fit_all(rec)
-                if plan is None and self._preempt_lower(rec, lambda free: self._fit_all(rec, free) is not None):
-                    plan = self._fit_all(rec) if self._admissible(rec.job.team, need) else None
+                if plan is None and self._preempt_lower(rec, need, lambda free: self._fit_all(rec, free) is not None):
+                    plan = self._fit_all(rec)
                 if plan is not None:
                     for i, node in zip([k for k, n in enumerate(rec.nodes) if n is None], plan):
                         self._place_replica(rec, i, node)
@@ -321,11 +351,10 @@ class Simulator:
                         current = {n.name: n.free for n in self.nodes}
                         choice = self._choose(need, current, rec.job.gpu_model) if self._admissible(rec.job.team, need) else None
                         if choice is None and self.policy.reclaim and \
-                                self._reclaim_for(rec, need, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
+                                self._reclaim_for(rec, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
                             choice = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)
-                        if choice is None and self._preempt_lower(rec, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
-                            current = {n.name: n.free for n in self.nodes}
-                            choice = self._choose(need, current, rec.job.gpu_model) if self._admissible(rec.job.team, need) else None
+                        if choice is None and self._preempt_lower(rec, need, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
+                            choice = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)
                         if choice is None:
                             break
                         self._place_replica(rec, i, choice)
@@ -343,7 +372,7 @@ class Simulator:
                 continue
             need = rec.job.gpus_per_replica
             node = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)
-            if node is None and self._preempt_lower(rec, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
+            if node is None and self._preempt_lower(rec, need, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
                 node = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)   # kube-scheduler preemption
             if node is not None:
                 self._place_replica(rec, i, node)

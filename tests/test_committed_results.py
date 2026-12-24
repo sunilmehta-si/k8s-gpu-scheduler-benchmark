@@ -67,9 +67,10 @@ class ReadmeSimulationClaimsTests(unittest.TestCase):
                 for s, v in json.loads((ROOT / "results/sweep-mixed-256-tuned.json").read_text())["summary"].items()}
         f = lambda s: f"${mean[s]:.2f}"   # noqa: E731
         self.assertIn(f"from {f('default')} to {f('default-binpack')} for the default scheduler, {f('kueue')} to "
-                      f"{f('kueue-binpack')} for Kueue and {f('volcano')} to {f('volcano-binpack')} for Volcano, which "
-                      f"matches KAI's {f('kai')}", self.README)
-        self.assertEqual(f("volcano-binpack"), f("kai"))
+                      f"{f('kueue-binpack')} for Kueue and {f('volcano')} to {f('volcano-binpack')} for Volcano, within "
+                      f"a cent of KAI's {f('kai')}", self.README)
+        for tuned in ("kueue-binpack", "volcano-binpack"):
+            self.assertLess(abs(mean[tuned] - mean["kai"]), 0.01, tuned)
 
     def test_spreading_gpu_pods_is_what_hurts(self):
         from gpu_sched_bench.ablate import run_ablation
@@ -102,6 +103,5 @@ class ReadmeSimulationClaimsTests(unittest.TestCase):
         self.assertEqual(sorted(p95, key=lambda s: dc[s]["queue_wait"]["p95_min"]), ["kai", "kueue", "default", "volcano"])
         self.assertIn(f"the {dc['default']['stranded_gpu_h']:.0f} GPU-hours the default scheduler strands", self.README)
         partial = {s: v["fragmentation"]["partial_nodes"] for s, v in dc.items()}
-        self.assertEqual(round(100 * partial["default"]), round(100 * partial["kueue"]))
         self.assertIn(f"{100 * partial['kai']:.1f}% of nodes partly used with KAI against {100 * partial['default']:.0f}% "
-                      "with the default scheduler and Kueue", self.README)
+                      f"with the default scheduler and {100 * partial['kueue']:.0f}% with Kueue", self.README)

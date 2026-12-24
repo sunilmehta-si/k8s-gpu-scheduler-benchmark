@@ -63,7 +63,8 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--max-job-share", type=share, default=0.5,
                    help="Largest job as a share of the fleet's GPUs (default: 0.5).")
     g.add_argument("--pin-training", default="", metavar="GPU_MODEL",
-                   help="Make training jobs require this GPU model, e.g. NVIDIA-H100-80GB-HBM3 (default: any).")
+                   help="Make training jobs require this GPU model, e.g. NVIDIA-H100-80GB-HBM3, and size them for "
+                        "its nodes (default: any).")
     g.add_argument("--output", "-o", help="Write to this file instead of stdout.")
     st = tsub.add_parser("stats", help="Summarise a trace: jobs and GPU-hours by kind and team.")
     st.add_argument("trace", help="Trace JSONL file.")
@@ -192,13 +193,17 @@ def _cmd_versions(args: argparse.Namespace) -> int:
     return 1 if (args.strict and ready) or not node_ok else 0
 
 
-def _cmd_chart(args: argparse.Namespace) -> int:
-    import json
+def _read_results(path: str) -> dict:
+    """A results file is one JSON object. `gsb versions --json` writes a list, and a number or null is JSON too:
+    none of them is a results file, and reading one as if it were ended in a traceback."""
+    from .results import loads
+    return loads(Path(path).read_text(), path)
 
+
+def _cmd_chart(args: argparse.Namespace) -> int:
     from .chart import svg
     try:
-        data = json.loads(Path(args.results).read_text())
-        Path(args.output).write_text(svg(data, args.title))
+        Path(args.output).write_text(svg(_read_results(args.results), args.title))
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -206,11 +211,9 @@ def _cmd_chart(args: argparse.Namespace) -> int:
 
 
 def _cmd_timeline(args: argparse.Namespace) -> int:
-    import json
-
     from .timeline import timeline
     try:
-        print(timeline(json.loads(Path(args.results).read_text()), args.stack), end="")
+        print(timeline(_read_results(args.results), args.stack), end="")
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -218,11 +221,9 @@ def _cmd_timeline(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
-    import json
-
     from .compare import compare
     try:
-        print(compare(json.loads(Path(args.model).read_text()), json.loads(Path(args.cluster).read_text())), end="")
+        print(compare(_read_results(args.model), _read_results(args.cluster)), end="")
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -355,11 +356,9 @@ def _cmd_manifests(args: argparse.Namespace) -> int:
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
-    import json
-
     from .report import to_markdown
     try:
-        parts = [to_markdown(json.loads(Path(f).read_text())) for f in args.results]
+        parts = [to_markdown(_read_results(f)) for f in args.results]
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: cannot read results: {exc}", file=sys.stderr)
         return 2
@@ -408,7 +407,10 @@ def _cmd_trace(args: argparse.Namespace) -> int:
             jobs = generate(TraceSpec(hours=args.hours, jobs_per_hour=args.rate, seed=args.seed,
                                       max_gpus_per_node=fleet.max_gpus_per_node,
                                       max_job_gpus=max(1, int(fleet.total_gpus * args.max_job_share)),
-                                      pin_training=args.pin_training))
+                                      pin_training=args.pin_training,
+                                      pin_gpus_per_node=fleet.max_gpus_by_model.get(args.pin_training, 0),
+                                      pin_total_gpus=sum(p.count * p.gpus_per_node for p in fleet.pools
+                                                         if p.gpu_model == args.pin_training)))
             if args.pin_training and args.pin_training not in fleet.max_gpus_by_model:
                 raise trace_mod.TraceError(f"the fleet has no {args.pin_training} nodes")
             text = trace_mod.dump(jobs)
