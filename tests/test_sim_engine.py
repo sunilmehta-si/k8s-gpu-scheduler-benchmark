@@ -269,6 +269,24 @@ class PriorityPreemptionTests(unittest.TestCase):
         self.assertEqual(r.records["urgent"].start, 20)               # mid and keep make room; it was 30
         self.assertEqual([r.records[j].preemptions for j in ("low", "mid", "keep")], [0, 1, 1])
 
+    def test_preemption_goes_on_until_the_team_quota_admits_the_job_too(self):
+        # Team a is at its 8-GPU quota with low1 (2 GPUs) and low2 (6). Evicting low2 alone leaves a whole node free,
+        # but urgent's 8 GPUs are still over the quota until low1 goes as well.
+        jobs = [job("low1", gpus=2, duration=1000), job("low2", gpus=6, duration=1000, arrival=1),
+                Job("urgent", 10, "a", "inference", 1, 8, 100, 10, False)]
+        r = simulate(FLEET, jobs, Policy("q", gang=True, quotas={"a": 0.5, "b": 0.5}, priority_preemption="team"))
+        self.assertEqual(r.records["urgent"].start, 10)               # it was 1000: low2 was evicted and urgent not admitted
+        self.assertEqual((r.records["low1"].preemptions, r.records["low2"].preemptions), (1, 1))
+
+    def test_nothing_is_evicted_for_a_job_its_quota_still_refuses(self):
+        # Team a's quota is full with a1. Evicting team b's job would free a node, and urgent still could not start.
+        jobs = [Job("a1", 0, "a", "inference", 1, 8, 1000, 10, False), job("b1", team="b"),
+                Job("urgent", 10, "a", "inference", 1, 8, 100, 10, False)]
+        r = simulate(FLEET, jobs, Policy("q", gang=True, quotas={"a": 0.5, "b": 0.5}, priority_preemption="global"))
+        self.assertEqual((r.records["b1"].preemptions, r.records["b1"].end), (0, 100))
+        self.assertEqual(r.preempted_gpu_s, 0)
+        self.assertEqual(r.records["urgent"].start, 1000)
+
     def test_no_preemption_means_waiting(self):
         r = simulate(FLEET, self.jobs(), Policy("p"))
         self.assertEqual(r.records["urgent"].start, 1000)
