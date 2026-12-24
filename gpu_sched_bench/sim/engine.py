@@ -228,6 +228,12 @@ class Simulator:
         if rec.job.id not in self.pending:
             self.pending.append(rec.job.id)
 
+    @staticmethod
+    def _held(rec: JobRecord) -> list[str]:
+        """The node of every replica that holds GPUs now: placed and not finished. A finished replica keeps its node
+        in the record, but its GPUs went back when it ended, so evicting the job frees nothing for it."""
+        return [node for node, end in zip(rec.nodes, rec.replica_end) if node is not None and end is None]
+
     def _reclaim_for(self, rec: JobRecord, need: int, fits) -> bool:
         """Evict borrowers (lowest priority, most recently started first) until `rec` is admissible and fits.
         Only jobs of teams above their nominal quota are victims, and only while their team stays above it.
@@ -236,7 +242,7 @@ class Simulator:
         if self.usage.get(team, 0) + need > self.nominal.get(team, 0):
             return False                               # reclaim only restores a team's own quota
         candidates = [r for r in self.records.values()
-                      if r.placed and r.end is None and r.job.id not in self.pending and r.job.team != team]
+                      if self._held(r) and r.job.id not in self.pending and r.job.team != team]
         candidates.sort(key=lambda r: (r.job.priority, -(r.start or 0), r.job.id))
         free = {n.name: n.free for n in self.nodes}
         usage = dict(self.usage)
@@ -245,10 +251,9 @@ class Simulator:
             if usage.get(v.job.team, 0) <= self.nominal.get(v.job.team, 0):
                 continue                               # that team is not borrowing (any more): leave it alone
             victims.append(v)
-            usage[v.job.team] -= sum(v.job.gpus_per_replica for x in v.nodes if x is not None)
-            for x in v.nodes:
-                if x is not None:
-                    free[x] += v.job.gpus_per_replica
+            for x in self._held(v):
+                usage[v.job.team] -= v.job.gpus_per_replica
+                free[x] += v.job.gpus_per_replica
             if fits(free):
                 for victim in victims:
                     self._preempt(victim)
@@ -262,16 +267,15 @@ class Simulator:
         if scope == "none":
             return False
         candidates = [r for r in self.records.values()
-                      if r is not rec and r.placed and r.end is None and r.job.priority < rec.job.priority
+                      if r is not rec and self._held(r) and r.job.priority < rec.job.priority
                       and (scope == "global" or r.job.team == rec.job.team)]
         candidates.sort(key=lambda r: (r.job.priority, -max((t for t in r.placed_at if t is not None), default=0), r.job.id))
         free = {n.name: n.free for n in self.nodes}
         victims = []
         for v in candidates:
             victims.append(v)
-            for x in v.nodes:
-                if x is not None:
-                    free[x] += v.job.gpus_per_replica
+            for x in self._held(v):
+                free[x] += v.job.gpus_per_replica
             if fits(free):
                 for victim in victims:
                     self._preempt(victim)

@@ -181,6 +181,16 @@ class ReclaimTests(unittest.TestCase):
         self.assertEqual(r.records["a1"].preemptions, 0)          # team a is inside its quota
         self.assertEqual(r.records["b2"].start, 100)
 
+    def test_reclaim_counts_only_the_replicas_a_borrower_still_runs(self):
+        # Team a borrows all of team b's node: svc's replicas ran 0-100 and 50-150, and a2 took the GPUs the first one
+        # left. At 120 team b wants its 8 GPUs back. Evicting svc frees 4 of them, not 8, so reclaim goes on to a0.
+        jobs = [job("a0", team="a", duration=1000), job("b0", team="b", gpus=4, duration=50),
+                Job("svc", 0, "a", "inference", 2, 4, 100, 0, False), Job("a2", 110, "a", "inference", 1, 4, 1000, 5, False),
+                job("b1", team="b", arrival=120)]
+        r = simulate(FLEET, jobs, self.POLICY)
+        self.assertEqual(r.records["b1"].start, 120)                  # it was 150: svc was evicted and b1 still did not fit
+        self.assertEqual(r.records["a0"].preemptions, 1)
+
     def test_reclaim_requires_borrowing(self):
         with self.assertRaises(ValueError):
             Policy("bad", quotas={"a": 1.0}, reclaim=True)
@@ -238,6 +248,26 @@ class PriorityPreemptionTests(unittest.TestCase):
         self.assertEqual(during_urgent, [[0]])                        # all 8 GPUs busy, none counted twice
         self.assertEqual(r.records["inf"].replica_end[0], 100)        # the finished replica keeps its result
         self.assertEqual(r.records["inf"].end, 160)                   # resumes its last 30 s after urgent (120-130)
+
+    def test_a_finished_replica_is_not_counted_as_gpus_an_eviction_would_free(self):
+        one = parse({"name": "t", "pools": [{"name": "n", "count": 1, "gpus_per_node": 8}]})
+        # keep holds 4 GPUs; inf's first replica runs 0-100 and its second, behind the blocker, 50-150. At 120 two
+        # GPUs are free and urgent needs 6: evicting inf frees 2 more, not 4, so keep has to go as well.
+        jobs = [Job("keep", 0, "a", "inference", 1, 4, 1000, 10, False), Job("blocker", 0, "a", "notebook", 1, 2, 50, 0, False),
+                Job("inf", 0, "a", "inference", 2, 2, 100, 0, False), Job("urgent", 120, "a", "inference", 1, 6, 10, 20, False)]
+        r = simulate(one, jobs, Policy("p", priority_preemption="global"))
+        self.assertEqual(r.records["urgent"].start, 120)              # it was 180: inf was evicted and urgent still did not fit
+        self.assertEqual((r.records["inf"].preemptions, r.records["keep"].preemptions), (1, 1))
+
+    def test_a_job_whose_placed_replicas_all_finished_is_not_evicted(self):
+        one = parse({"name": "t", "pools": [{"name": "n", "count": 1, "gpus_per_node": 8}]})
+        # low's first replica ran 0-10 next to keep, and mid took its GPUs as it ended, ahead of low's second replica.
+        # When urgent arrives low holds nothing: it is not evicted, and its finished replica frees no GPUs.
+        jobs = [Job("keep", 0, "a", "inference", 1, 4, 1000, 10, False), Job("low", 0, "a", "notebook", 2, 4, 10, 0, False),
+                Job("mid", 10, "a", "notebook", 1, 4, 1000, 5, False), Job("urgent", 20, "a", "inference", 1, 8, 10, 20, False)]
+        r = simulate(one, jobs, Policy("p", priority_preemption="global"))
+        self.assertEqual(r.records["urgent"].start, 20)               # mid and keep make room; it was 30
+        self.assertEqual([r.records[j].preemptions for j in ("low", "mid", "keep")], [0, 1, 1])
 
     def test_no_preemption_means_waiting(self):
         r = simulate(FLEET, self.jobs(), Policy("p"))
