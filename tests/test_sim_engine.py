@@ -191,6 +191,30 @@ class ReclaimTests(unittest.TestCase):
         self.assertEqual(r.records["b1"].start, 120)                  # it was 150: svc was evicted and b1 still did not fit
         self.assertEqual(r.records["a0"].preemptions, 1)
 
+    def test_two_borrowing_jobs_do_not_reclaim_from_each_other_for_ever(self):
+        from gpu_sched_bench.sim.engine import Simulator
+        # Each job wants both nodes: one within its team's quota, one borrowed. a holds both when b arrives. If b's
+        # first replica reclaimed a node, its second would borrow the node that eviction also freed, a would take
+        # both back the same way, and neither would ever get through its 100 s.
+        jobs = [Job("a", 0, "a", "training", 2, 8, 100, 0, False), Job("b", 1, "b", "training", 2, 8, 100, 0, False)]
+        sim = Simulator(FLEET, jobs, self.POLICY)
+        passes, schedule = [], sim._schedule
+
+        def counted():
+            passes.append(sim.now)
+            self.assertLess(len(passes), 100, "the jobs keep evicting each other")
+            schedule()
+        sim._schedule = counted
+        r = sim.run()
+        self.assertEqual((r.records["a"].end, r.records["b"].end), (100, 200))   # b needs to borrow, so it waits for a
+        self.assertEqual((r.records["a"].preemptions, r.records["b"].preemptions), (0, 0))
+
+    def test_a_job_that_fits_its_quota_whole_still_reclaims_replica_by_replica(self):
+        # b's two 4-GPU replicas are exactly its quota, so each takes its GPUs back from the borrower.
+        jobs = [job("a1", team="a"), job("a2", team="a", arrival=1), Job("b", 30, "b", "inference", 2, 4, 100, 0, False)]
+        r = simulate(FLEET, jobs, self.POLICY)
+        self.assertEqual((r.records["b"].start, r.records["a2"].preemptions), (30, 1))
+
     def test_reclaim_requires_borrowing(self):
         with self.assertRaises(ValueError):
             Policy("bad", quotas={"a": 1.0}, reclaim=True)

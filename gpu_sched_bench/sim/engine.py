@@ -236,12 +236,17 @@ class Simulator:
         in the record, but its GPUs went back when it ended, so evicting the job frees nothing for it."""
         return [node for node, end in zip(rec.nodes, rec.replica_end) if node is not None and end is None]
 
-    def _reclaim_for(self, rec: JobRecord, need: int, fits) -> bool:
+    def _reclaim_for(self, rec: JobRecord, fits) -> bool:
         """Evict borrowers (lowest priority, most recently started first) until `rec` is admissible and fits.
         Only jobs of teams above their nominal quota are victims, and only while their team stays above it.
-        Nothing is evicted unless the full set of evictions would let `rec` start."""
+        Nothing is evicted unless the full set of evictions would let `rec` start.
+
+        A job reclaims only when everything it still needs fits in its team's quota, as a Kueue workload that has to
+        borrow does not preempt. Checked a replica at a time, a job reclaimed one node and borrowed the next from the
+        team it had just evicted, which then took both back the same way: two such jobs evicted each other for ever."""
         team = rec.job.team
-        if self.usage.get(team, 0) + need > self.nominal.get(team, 0):
+        outstanding = sum(1 for n in rec.nodes if n is None) * rec.job.gpus_per_replica
+        if self.usage.get(team, 0) + outstanding > self.nominal.get(team, 0):
             return False                               # reclaim only restores a team's own quota
         candidates = [r for r in self.records.values()
                       if self._held(r) and r.job.id not in self.pending and r.job.team != team]
@@ -318,7 +323,7 @@ class Simulator:
                 need = unplaced * rec.job.gpus_per_replica
                 plan = self._fit_all(rec) if self._admissible(rec.job.team, need) else None
                 if plan is None and self.policy.reclaim and \
-                        self._reclaim_for(rec, need, lambda free: self._fit_all(rec, free) is not None):
+                        self._reclaim_for(rec, lambda free: self._fit_all(rec, free) is not None):
                     plan = self._fit_all(rec)
                 if plan is None and self._preempt_lower(rec, need, lambda free: self._fit_all(rec, free) is not None):
                     plan = self._fit_all(rec)
@@ -332,7 +337,7 @@ class Simulator:
                         current = {n.name: n.free for n in self.nodes}
                         choice = self._choose(need, current, rec.job.gpu_model) if self._admissible(rec.job.team, need) else None
                         if choice is None and self.policy.reclaim and \
-                                self._reclaim_for(rec, need, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
+                                self._reclaim_for(rec, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
                             choice = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)
                         if choice is None and self._preempt_lower(rec, need, lambda free: self._choose(need, free, rec.job.gpu_model) is not None):
                             choice = self._choose(need, {n.name: n.free for n in self.nodes}, rec.job.gpu_model)
