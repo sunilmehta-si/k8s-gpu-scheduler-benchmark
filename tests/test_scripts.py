@@ -39,6 +39,31 @@ class ScriptTests(unittest.TestCase):
             self.assertTrue((tmp / "out/8/cluster-kai").is_dir())
             self.assertFalse((tmp / "out/8.partial").exists())
 
+    def test_fetch_cluster_runs_starts_an_interrupted_download_again(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "bin").mkdir()
+            gh = tmp / "bin/gh"
+            # A stand-in gh that, like the real one, will not write over a file that is already there.
+            gh.write_text('#!/bin/bash\nif [ "$1 $2" = "run list" ]; then echo 8; exit 0; fi\n'
+                          'while [ $# -gt 0 ]; do if [ "$1" = --dir ]; then f="$2/cluster-kai/cluster-kai.json"\n'
+                          '  [ -e "$f" ] && { echo "error downloading cluster-kai: file exists" >&2; exit 1; }\n'
+                          '  mkdir -p "$2/cluster-kai"; echo whole > "$f"; fi; shift; done\n')
+            gh.chmod(0o755)
+            # What a fetch that was cut off leaves behind: half of run 8, under its .partial name.
+            for stale in ("cluster-kai/cluster-kai.json", "cluster-volcano/cluster-volcano.json"):
+                (tmp / "out/8.partial" / stale).parent.mkdir(parents=True)
+                (tmp / "out/8.partial" / stale).write_text("cut off")
+            env = {**os.environ, "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}"}
+            proc = subprocess.run(["bash", str(ROOT / "scripts/fetch-cluster-runs.sh"), str(tmp / "out")], env=env,
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)            # it failed on "file exists", every time after
+            self.assertEqual((tmp / "out/8/cluster-kai/cluster-kai.json").read_text(), "whole\n")
+            self.assertFalse((tmp / "out/8/cluster-volcano").exists())   # nothing of the cut-off download is kept
+            self.assertFalse((tmp / "out/8.partial").exists())
+
     def test_every_download_a_script_applies_is_checked_against_a_pinned_sha256(self):
         import re
         pins = dict(line.split("=", 1) for line in (ROOT / "cluster/versions.env").read_text().splitlines()
