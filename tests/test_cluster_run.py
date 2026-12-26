@@ -52,6 +52,13 @@ class ClusterRunTests(unittest.TestCase):
             {"job": "a", "replica": 0, "node": "n-000", "placed_s": 30.0, "start_s": 30.0, "end_s": 630.0},
             {"job": "b", "replica": 0, "node": "n-001", "placed_s": 90.0, "start_s": 90.0, "end_s": 690.0}])
 
+    def test_a_stack_without_manifests_is_refused_before_the_cluster_is_touched(self):
+        # A mistyped --stack created the fake GPU nodes, waited for them, and only then said there was no such stack.
+        kube = FakeKubectl()
+        with self.assertRaisesRegex(ValueError, "no manifests for stack 'kia'"):
+            run_cluster(kube, FLEET, JOBS, "kia", {}, speedup=60, timeout_s=0, clock=Clock(0.0), sleep=lambda s: None)
+        self.assertEqual(kube.applied, [])
+
     def test_timeout_reports_what_finished(self):
         clock = Clock(0.0)
         doc = run_cluster(FakeKubectl(), FLEET, JOBS, "default", {}, speedup=60, timeout_s=30, poll_s=10,

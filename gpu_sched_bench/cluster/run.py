@@ -60,6 +60,9 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
                 timeout_s: float = 1800.0, poll_s: float = 5.0, trace_name: str = "",
                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
                 log: Callable[[str], None] = lambda msg: None) -> dict:
+    # Rendered before anything is applied: a stack with no manifests must not leave fake nodes behind.
+    setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
+    docs = {d["metadata"]["name"]: d for d in manifests.render(stack, fleet, jobs, shares, speedup, part="jobs")}
     kube.apply(kwok.render(fleet))
     log(f"created {len(fleet.nodes)} kwok nodes ({fleet.total_gpus} GPUs)")
     # Nothing is submitted yet, so a benchmark pod bound before now belongs to an earlier run on this cluster. Applying
@@ -73,10 +76,8 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
                         "this run's. Use a fresh cluster, or delete the gsb-* namespaces first.")
     wait_for_nodes(kube, fleet, clock, sleep)
     log("every kwok node is Ready")
-    setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
     _apply_with_retry(kube, yaml.safe_dump_all(setup, sort_keys=False), sleep, log)
     log(f"applied {len(setup)} setup objects for {stack}")
-    docs = {d["metadata"]["name"]: d for d in manifests.render(stack, fleet, jobs, shares, speedup, part="jobs")}
     replay_start = clock()
     replay(kube, docs, plan(jobs, speedup), clock=clock, sleep=sleep, log=log)
     expected = sum(j.replicas for j in jobs)
