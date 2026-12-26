@@ -51,6 +51,17 @@ class NonFiniteTimesTests(unittest.TestCase):
                 parse([text])
 
 
+    def test_an_integer_too_large_for_a_float_is_not_a_time(self):
+        # JSON has no size limit on integers. 1 followed by 400 zeros is an int to Python, and asking whether it is
+        # finite raised OverflowError: a traceback from every command that reads a trace.
+        huge = "1" + "0" * 400
+        for field in ("arrival_s", "duration_s"):
+            text = line(**{field: 7}).replace(f'"{field}": 7', f'"{field}": {huge}')
+            with self.subTest(field=field), self.assertRaisesRegex(TraceError, f"{field} must be a number"):
+                parse([text])
+        self.assertEqual(parse([line(duration_s=10 ** 300)])[0].duration_s, 1e300)       # large, and still a float
+
+
 class FieldTypeTests(unittest.TestCase):
     def test_types_are_checked_rather_than_coerced(self):
         cases = [

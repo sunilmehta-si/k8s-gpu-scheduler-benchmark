@@ -89,7 +89,11 @@ def _pool(raw: dict, where: str) -> Pool:
         if key in raw and not _positive_int(raw[key]):
             raise FleetError(f"{where} ({name}): {key} must be a positive integer.")
     price = raw.get("price_per_gpu_hour", 0.0)
-    if not isinstance(price, (int, float)) or isinstance(price, bool) or not math.isfinite(price) or price < 0:
+    try:
+        priced = isinstance(price, (int, float)) and not isinstance(price, bool) and math.isfinite(price) and price >= 0
+    except OverflowError:       # an integer too large for a float, which YAML reads at any length
+        priced = False
+    if not priced:
         raise FleetError(f"{where} ({name}): price_per_gpu_hour must be a number >= 0.")
     model = raw.get("gpu_model", Pool.gpu_model)
     if isinstance(model, int) and not isinstance(model, bool):

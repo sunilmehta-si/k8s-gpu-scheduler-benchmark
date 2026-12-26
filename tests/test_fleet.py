@@ -51,6 +51,12 @@ class PoolFieldTests(unittest.TestCase):
             with self.subTest(message=message, data=data["pools"][0]), self.assertRaisesRegex(FleetError, message):
                 parse(data)
 
+    def test_a_price_too_large_for_a_float_is_refused(self):
+        # YAML reads a long run of digits as an integer of any size; checking it for infinity raised OverflowError.
+        with self.assertRaisesRegex(FleetError, "price_per_gpu_hour must be a number"):
+            parse(self.pool(price_per_gpu_hour=10 ** 400))
+        self.assertEqual(parse(self.pool(price_per_gpu_hour=3)).pools[0].price_per_gpu_hour, 3.0)
+
     def test_a_gpu_model_must_be_a_node_label_value(self):
         # The model becomes the nvidia.com/gpu.product label of every kwok node in the pool. These were all accepted:
         # the first two gave Node manifests the API server refuses, and an empty `gpu_model:` named the model "None".
