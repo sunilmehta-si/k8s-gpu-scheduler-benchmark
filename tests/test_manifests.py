@@ -68,6 +68,70 @@ class CommonManifestTests(unittest.TestCase):
                                    "--trace", str(ROOT / "traces/lab-32-8h.jsonl")]), 2)
 
 
+class TraceNameTests(unittest.TestCase):
+    """A trace's ids, teams and GPU models are free text to the simulator. On a cluster they are object names and label
+    values, and the API server refused them: a team's namespace after the fake nodes existed, a Job mid-replay."""
+
+    def job(self, **over):
+        fields = {"id": "nb-1", "arrival_s": 0.0, "team": "research", "kind": "notebook", "replicas": 1,
+                  "gpus_per_replica": 1, "duration_s": 600.0, **over}
+        return Job(**fields)
+
+    def test_names_the_api_server_would_refuse_are_refused_with_the_rule(self):
+        cases = [("job id", self.job(id="Train_1")), ("job id", self.job(id="")), ("job id", self.job(id="a" * 64)),
+                 ("job id", self.job(id="train-")), ("job id", self.job(id="nb 1")), ("job id", self.job(id="nb-1\n")),
+                 ("team", self.job(team="Research Team")), ("team", self.job(team="ml_platform")),
+                 ("team", self.job(team="a" * 60)), ("team", self.job(team="a.b")), ("team", self.job(team="")),
+                 ("gpu_model", self.job(gpu_model="NVIDIA L40S")), ("gpu_model", self.job(gpu_model="l40s/48gb"))]
+        for what, job in cases:
+            for part in ("all", "setup", "jobs"):
+                with self.subTest(what=what, job=(job.id, job.team, job.gpu_model), part=part), \
+                        self.assertRaisesRegex(ValueError, f"cannot run on a cluster: .*{what}"):
+                    manifests.render("kueue", FLEET, [JOBS[0], job], {}, part=part)
+
+    def test_names_kubernetes_accepts_still_render(self):
+        for job in (self.job(id="a" * 63), self.job(id="train.v2-0001"), self.job(id="7"), self.job(team="a" * 59),
+                    self.job(team="team-9"), self.job(gpu_model="Tesla_T4.v2"), self.job(gpu_model="NVIDIA-L40S")):
+            with self.subTest(job=(job.id, job.team, job.gpu_model)):
+                docs = manifests.render("kai", FLEET, [job], {"research": 1.0})
+                self.assertEqual(docs[-1]["metadata"]["name"], job.id)
+        self.assertEqual(len(manifests.render("default-binpack", FLEET, [self.job(id="Bad_Id")], {}, part="scheduler")), 6)
+
+    def test_the_message_counts_and_names_what_is_wrong(self):
+        jobs = [self.job(id=f"Job_{i}", team="Team A") for i in range(5)]
+        with self.assertRaises(ValueError) as caught:
+            manifests.render("default", FLEET, jobs, {})
+        message = str(caught.exception)
+        self.assertIn("5 job id(s)", message)
+        self.assertIn("'Job_0', 'Job_1', 'Job_2'", message)
+        self.assertNotIn("Job_3", message)
+        self.assertIn("1 team name(s)", message)
+        self.assertIn("'Team A'", message)
+
+    def test_a_cluster_run_refuses_them_before_it_creates_the_fake_nodes(self):
+        from gpu_sched_bench.cluster.kube import FakeKubectl
+        from gpu_sched_bench.cluster.run import run_cluster
+        kube = FakeKubectl()
+        with self.assertRaisesRegex(ValueError, "cannot run on a cluster: .*team"):
+            run_cluster(kube, FLEET, [self.job(team="Research")], "default", {}, speedup=60, timeout_s=0,
+                        clock=lambda: 0.0, sleep=lambda s: None)
+        self.assertEqual(kube.applied, [])
+
+    def test_cli_says_why(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            trace.write_text('{"id":"Train_1","arrival_s":0,"team":"research","kind":"notebook","replicas":1,'
+                             '"gpus_per_replica":1,"duration_s":60}\n')
+            err, out = io.StringIO(), io.StringIO()
+            with redirect_stderr(err), redirect_stdout(out):
+                code = main(["manifests", "--stack", "kueue", "--fleet", str(ROOT / "fleets/lab-32.yaml"), "--trace", str(trace)])
+            self.assertEqual((code, out.getvalue()), (2, ""))
+            self.assertIn("gsb: this trace cannot run on a cluster: 1 job id(s)", err.getvalue())
+            with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):       # the simulator takes any text
+                self.assertEqual(main(["simulate", "--fleet", str(ROOT / "fleets/lab-32.yaml"), "--trace", str(trace)]), 0)
+
+
 class KueueManifestTests(unittest.TestCase):
     def test_team_queues_in_a_cohort_with_reclaim(self):
         docs = manifests.render("kueue", FLEET, JOBS, {"research": 0.5, "product": 0.5}, part="setup")

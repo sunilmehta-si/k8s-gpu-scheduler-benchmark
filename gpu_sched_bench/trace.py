@@ -4,6 +4,10 @@ One JSON object per line (JSONL), for example:
 
     {"id": "train-0007", "arrival_s": 120.0, "team": "research", "kind": "training", "replicas": 4,
      "gpus_per_replica": 8, "duration_s": 7200, "priority": 0, "gang": true, "model": "llama-70b"}
+
+The simulator takes any text for id, team and gpu_model. On a cluster they become a Job's name, the namespace
+gsb-<team> and a node label's value, so `gsb manifests` and `gsb cluster run` refuse a trace whose names Kubernetes
+would not accept (manifests.check_names has the rules).
 """
 from __future__ import annotations
 
