@@ -7,11 +7,43 @@ Pods carry kwok's pod-complete delay annotation, so each fake pod "finishes" aft
 """
 from __future__ import annotations
 
-from .fleet import Fleet
+import re
+
+from .fleet import LABEL_VALUE, Fleet
 from .kwok import KWOK_TAINT
 from .trace import Job
 
 PLACEHOLDER_IMAGE = "registry.k8s.io/pause:3.10"   # never runs: kwok nodes have no kubelet
+_DNS_LABEL = r"[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+TEAM_NAME = re.compile(_DNS_LABEL)                              # the namespace gsb-<team> is a DNS label
+JOB_NAME = re.compile(rf"{_DNS_LABEL}(\.{_DNS_LABEL})*")         # a Job's name is a DNS subdomain
+NAME_MAX = 63       # of a namespace, and of a Job's name: it becomes the job-name label of the Job's pods
+
+
+def _examples(names: set[str]) -> str:
+    return ", ".join(repr(n) for n in sorted(names)[:3])
+
+
+def check_names(jobs: list[Job]) -> None:
+    """A trace's job ids, teams and GPU models are free text to the simulator. On a cluster they become object names,
+    namespaces and label values, and what the API server would refuse is refused here, before anything is applied: a
+    namespace it refuses stops a run after the fake nodes exist, a Job it refuses stops it in the middle of the replay."""
+    ids = {j.id for j in jobs if len(j.id) > NAME_MAX or not JOB_NAME.fullmatch(j.id)}
+    teams = {j.team for j in jobs if len(namespace(j.team)) > NAME_MAX or not TEAM_NAME.fullmatch(j.team)}
+    models = {j.gpu_model for j in jobs if not LABEL_VALUE.fullmatch(j.gpu_model)}
+    problems = []
+    if ids:
+        problems.append(f"{len(ids)} job id(s) are not Kubernetes object names (lowercase letters, digits, '-' and '.', "
+                        f"starting and ending with a letter or digit, at most {NAME_MAX} characters), e.g. {_examples(ids)}")
+    if teams:
+        problems.append(f"{len(teams)} team name(s) do not make a namespace name {namespace('<team>')} (lowercase letters, "
+                        f"digits and '-', starting and ending with a letter or digit, at most "
+                        f"{NAME_MAX - len(namespace(''))} characters), e.g. {_examples(teams)}")
+    if models:
+        problems.append(f"{len(models)} gpu_model value(s) are not node label values (letters, digits, '-', '_' and '.', "
+                        f"starting and ending with a letter or digit, at most 63 characters), e.g. {_examples(models)}")
+    if problems:
+        raise ValueError("this trace cannot run on a cluster: " + "; ".join(problems) + ".")
 
 
 def namespace(team: str) -> str:
@@ -301,6 +333,7 @@ def render(stack: str, fleet: Fleet, jobs: list[Job], quotas: dict[str, float], 
     setup_fn, workload_fn = STACKS[stack]
     if part == "scheduler":
         return SCHEDULER_CONFIG[stack](kube_version) if stack in SCHEDULER_CONFIG else []
+    check_names(jobs)
     docs = []
     if part in ("all", "setup"):
         docs += common_setup(jobs) + setup_fn(fleet, jobs, quotas)

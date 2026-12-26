@@ -9,6 +9,9 @@ from pathlib import Path
 NAME = re.compile(r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
 # Labels the kwok nodes get from the pool itself; a pool's own labels may not replace them, or the cluster's nodes
 # would differ from the fleet the model schedules on.
+# A label's value as the API server checks it. A pool's GPU model is the nvidia.com/gpu.product label of its kwok nodes
+# and the node selector of the jobs that require it.
+LABEL_VALUE = re.compile(r"([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?")
 RESERVED_LABELS = ("kubernetes.io/hostname", "kubernetes.io/os", "type", "gsb.io/pool", "nvidia.com/gpu.product",
                    "nvidia.com/gpu.count")
 
@@ -86,8 +89,18 @@ def _pool(raw: dict, where: str) -> Pool:
         if key in raw and not _positive_int(raw[key]):
             raise FleetError(f"{where} ({name}): {key} must be a positive integer.")
     price = raw.get("price_per_gpu_hour", 0.0)
-    if not isinstance(price, (int, float)) or isinstance(price, bool) or not math.isfinite(price) or price < 0:
+    try:
+        priced = isinstance(price, (int, float)) and not isinstance(price, bool) and math.isfinite(price) and price >= 0
+    except OverflowError:       # an integer too large for a float, which YAML reads at any length
+        priced = False
+    if not priced:
         raise FleetError(f"{where} ({name}): price_per_gpu_hour must be a number >= 0.")
+    model = raw.get("gpu_model", Pool.gpu_model)
+    if isinstance(model, int) and not isinstance(model, bool):
+        model = str(model)                             # gpu_model: 4090
+    if not isinstance(model, str) or not LABEL_VALUE.fullmatch(model):
+        raise FleetError(f"{where} ({name}): gpu_model {model!r} must be a label value: at most 63 letters, digits, '-', "
+                         "'_' and '.', starting and ending with a letter or digit.")
     labels = raw.get("labels") or {}
     if not isinstance(labels, dict):
         raise FleetError(f"{where} ({name}): labels must be a mapping.")
@@ -102,7 +115,7 @@ def _pool(raw: dict, where: str) -> Pool:
         if not re.match(r"^[\w./-]+(=[\w./-]*)?:(NoSchedule|PreferNoSchedule|NoExecute)$", str(t)):
             raise FleetError(f"{where} ({name}): taint '{t}' must look like key=value:NoSchedule.")
     return Pool(name=name, count=raw["count"], gpus_per_node=raw["gpus_per_node"],
-                gpu_model=str(raw.get("gpu_model", Pool.gpu_model)), price_per_gpu_hour=float(price),
+                gpu_model=model, price_per_gpu_hour=float(price),
                 cpu=int(raw.get("cpu", Pool.cpu)), memory_gib=int(raw.get("memory_gib", Pool.memory_gib)),
                 labels={str(k): str(v) for k, v in labels.items()}, taints=taints)
 

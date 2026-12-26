@@ -60,14 +60,24 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
                 timeout_s: float = 1800.0, poll_s: float = 5.0, trace_name: str = "",
                 clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
                 log: Callable[[str], None] = lambda msg: None) -> dict:
+    # Rendered before anything is applied: a stack with no manifests must not leave fake nodes behind.
+    setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
+    docs = {d["metadata"]["name"]: d for d in manifests.render(stack, fleet, jobs, shares, speedup, part="jobs")}
     kube.apply(kwok.render(fleet))
     log(f"created {len(fleet.nodes)} kwok nodes ({fleet.total_gpus} GPUs)")
+    # Nothing is submitted yet, so a benchmark pod bound before now belongs to an earlier run on this cluster. Applying
+    # the same Jobs again changes nothing, and those pods would be read as this run's: every job finished the moment
+    # it arrived, with a runtime check that passes. Left by another trace, they would end the wait below early.
+    before = clock() - TIMESTAMP_RESOLUTION_S
+    earlier = [r.name for r in collect(kube) if r.scheduled_at is not None and r.scheduled_at < before]
+    if earlier:
+        raise KubeError(f"{len(earlier)} benchmark pod(s) from an earlier run are still in this cluster "
+                        f"({', '.join(earlier[:3])}{', ...' if len(earlier) > 3 else ''}); their times would be read as "
+                        "this run's. Use a fresh cluster, or delete the gsb-* namespaces first.")
     wait_for_nodes(kube, fleet, clock, sleep)
     log("every kwok node is Ready")
-    setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
     _apply_with_retry(kube, yaml.safe_dump_all(setup, sort_keys=False), sleep, log)
     log(f"applied {len(setup)} setup objects for {stack}")
-    docs = {d["metadata"]["name"]: d for d in manifests.render(stack, fleet, jobs, shares, speedup, part="jobs")}
     replay_start = clock()
     replay(kube, docs, plan(jobs, speedup), clock=clock, sleep=sleep, log=log)
     expected = sum(j.replicas for j in jobs)

@@ -76,6 +76,39 @@ class ClusterResultTests(unittest.TestCase):
         self.assertAlmostEqual(r.records["a"].end, (10.5 - 0.7) * SPEED, places=6)   # the middle of the second
         self.assertGreaterEqual(metrics.core(r)["queue_wait"]["p50_min"], 0)
 
+    def test_a_pod_bound_just_before_a_timed_out_collection_holds_no_negative_gpu_time(self):
+        # Bound at 10.1 s, written as second 10 and read as 10.5; the run timed out and was collected at 10.2. The run
+        # then ended before the pod was placed: -720 GPU-seconds allocated, a negative cost for its team, and a sample
+        # in which the 8-GPU node had 16 GPUs free.
+        start = 1_000_000.3
+        jobs = [Job("a", 0, "red", "notebook", 1, 8, 600)]
+        pod = PodRun("a", "a-0", "n-000", 1_000_010.0, None, None, "Pending")
+        r = to_result(FLEET, jobs, [pod], "kai", start, 300.0, collected_at=1_000_010.2, timestamp_resolution_s=1.0)
+        self.assertGreaterEqual(r.makespan, r.records["a"].placed_at[0])
+        self.assertGreaterEqual(r.allocated_gpu_s, 0)
+        self.assertGreaterEqual(metrics.core(r)["utilisation"], 0)
+        cost = metrics.cost(r)
+        self.assertGreaterEqual(cost["by_team"]["red"], 0)
+        self.assertGreaterEqual(cost["stranded"], 0)
+        for _, dt, free, _ in r.samples:
+            self.assertGreater(dt, 0)
+            self.assertLessEqual(max(free), 8)
+
+    def test_a_gang_pod_that_ended_before_its_partner_started_strands_gpus_only_while_it_ran(self):
+        # kwok ends a pod on schedule whether or not its gang is whole. g-0 ran alone from 0 to 600 and was gone when
+        # g-1 was bound at 1200. Counted as stranded until its partner started, it stranded 9,600 GPU-seconds, all the
+        # run allocated: useful utilisation read 0 and the cost per useful GPU-hour "-", though g-1 did 4,800.
+        jobs = [Job("g", 0, "blue", "training", 2, 8, 600, 0, True)]
+        runs = [run("g", "g-0", "n-000", 0, 0, 600), run("g", "g-1", "n-000", 1200, 1200, 1800)]
+        r = to_result(FLEET, jobs, runs, "default", START, SPEED)
+        self.assertAlmostEqual(r.allocated_gpu_s, 2 * 8 * 600, places=3)
+        self.assertAlmostEqual(r.stranded_gpu_s, 8 * 600, places=3)            # g-0, for as long as it held its GPUs
+        self.assertGreater(metrics.core(r)["useful_utilisation"], 0)
+        cost = metrics.cost(r)
+        self.assertAlmostEqual(cost["stranded"], 8 * 600 * 3.6 / 3600, places=2)
+        self.assertAlmostEqual(cost["by_team"]["blue"], 2 * 8 * 600 * 3.6 / 3600, places=2)
+        self.assertIsNotNone(cost["per_useful_gpu_h"])
+
     def test_a_real_cluster_run_reads_pod_times_as_whole_seconds(self):
         from gpu_sched_bench.cluster import collect, run
         self.assertEqual(collect.TIMESTAMP_RESOLUTION_S, 1.0)

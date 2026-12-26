@@ -121,7 +121,9 @@ def cost(result: Result) -> dict:
                 continue
             until = end if end is not None else result.makespan
             job_cost += (until - placed) * r.job.gpus_per_replica * price[node]
-            stranded += ((start if start is not None else until) - placed) * r.job.gpus_per_replica * price[node]
+            # In a cluster run a gang pod can end before its partner starts (kwok ends it on schedule); it is billed,
+            # and stranded, only until it ended.
+            stranded += ((min(start, until) if start is not None else until) - placed) * r.job.gpus_per_replica * price[node]
         allocated += job_cost
         by_team[r.job.team] = by_team.get(r.job.team, 0.0) + job_cost
         model = r.job.model or r.job.kind

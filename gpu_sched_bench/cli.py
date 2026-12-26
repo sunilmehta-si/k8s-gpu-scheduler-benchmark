@@ -43,6 +43,19 @@ def share(text: str) -> float:
     return value
 
 
+class OutputError(Exception):
+    """An output file could not be written; main() reports it and exits 2."""
+
+
+def _write(path: str, text: str) -> None:
+    """Write an output file. The commands wrote theirs bare, so a directory that is not there ended in a traceback, for
+    gsb cluster run after the whole run."""
+    try:
+        Path(path).write_text(text)
+    except OSError as exc:
+        raise OutputError(f"cannot write {path}: {exc.strerror or exc}") from exc
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="gsb", description="Benchmark Kubernetes GPU schedulers on identical AI workload traces.")
     p.add_argument("--version", action="version", version=f"k8s-gpu-scheduler-benchmark {__version__}")
@@ -177,9 +190,9 @@ def _cmd_versions(args: argparse.Namespace) -> int:
         return 2
     text = markdown(rows, today, node_ok)
     if args.json:
-        Path(args.json).write_text(as_json(rows, today, node_ok))
+        _write(args.json, as_json(rows, today, node_ok))
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
     else:
         sys.stdout.write(text)
     ready = [r for r in rows if r.adoptable_now(today)]
@@ -203,7 +216,7 @@ def _read_results(path: str) -> dict:
 def _cmd_chart(args: argparse.Namespace) -> int:
     from .chart import svg
     try:
-        Path(args.output).write_text(svg(_read_results(args.results), args.title))
+        _write(args.output, svg(_read_results(args.results), args.title))
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
@@ -243,7 +256,7 @@ def _cmd_ablate(args: argparse.Namespace) -> int:
         return 2
     text = dumps(run_ablation(fleet, jobs, args.quotas, trace_name=Path(args.trace).name))
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
     else:
         print(text, end="")
     return 0
@@ -274,7 +287,7 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
         return 2
     text = json.dumps(doc, indent=2) + "\n"
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
         print(f"gsb: wrote a {len(doc['seeds'])}-seed {'load curve' if args.rates else 'sweep'} to {args.output}",
               file=sys.stderr)
     else:
@@ -299,11 +312,11 @@ def _cmd_repeats(args: argparse.Namespace) -> int:
     doc = build(rows, args.source)
     text = json.dumps(doc, indent=2) + "\n"
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
     else:
         print(text, end="")
     if args.markdown:
-        Path(args.markdown).write_text(to_markdown(doc))
+        _write(args.markdown, to_markdown(doc))
     print(f"gsb: {len(doc['summary']['runs'])} runs, {len(rows)} stack results", file=sys.stderr)
     return 0
 
@@ -328,7 +341,12 @@ def _cmd_cluster(args: argparse.Namespace) -> int:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
     if args.output:
-        Path(args.output).write_text(dumps(doc))
+        try:
+            _write(args.output, dumps(doc))
+        except OutputError as exc:
+            # The run took the cluster and up to --timeout seconds: its results are not thrown away with the file.
+            print(dumps(doc), end="")
+            raise OutputError(f"{exc}; the results are on standard output instead") from exc
     else:
         print(dumps(doc), end="")
     if args.strict and not doc["runtime_check"]["ok"]:
@@ -364,7 +382,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         return 2
     text = "\n".join(parts)
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
     else:
         print(text, end="")
     return 0
@@ -390,7 +408,7 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
     text = results.dumps(results.run(fleet, jobs, stacks, args.quotas, trace_name=Path(args.trace).name,
                                             with_placements=args.placements))
     if args.output:
-        Path(args.output).write_text(text)
+        _write(args.output, text)
         print(f"gsb: wrote results for {', '.join(stacks)} to {args.output}", file=sys.stderr)
     else:
         print(text, end="")
@@ -415,7 +433,7 @@ def _cmd_trace(args: argparse.Namespace) -> int:
                 raise trace_mod.TraceError(f"the fleet has no {args.pin_training} nodes")
             text = trace_mod.dump(jobs)
             if args.output:
-                Path(args.output).write_text(text)
+                _write(args.output, text)
                 print(f"gsb: wrote {len(jobs)} jobs to {args.output}", file=sys.stderr)
             else:
                 print(text, end="")
@@ -450,6 +468,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         _parser().print_help()
         return 0
+    try:
+        return _run(args)
+    except OutputError as exc:
+        print(f"gsb: {exc}", file=sys.stderr)
+        return 2
+
+
+def _run(args: argparse.Namespace) -> int:
     if args.command == "fleet":
         return _cmd_fleet(args)
     if args.command == "trace":

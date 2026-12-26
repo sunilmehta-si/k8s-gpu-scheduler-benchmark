@@ -51,6 +51,24 @@ class PoolFieldTests(unittest.TestCase):
             with self.subTest(message=message, data=data["pools"][0]), self.assertRaisesRegex(FleetError, message):
                 parse(data)
 
+    def test_a_price_too_large_for_a_float_is_refused(self):
+        # YAML reads a long run of digits as an integer of any size; checking it for infinity raised OverflowError.
+        with self.assertRaisesRegex(FleetError, "price_per_gpu_hour must be a number"):
+            parse(self.pool(price_per_gpu_hour=10 ** 400))
+        self.assertEqual(parse(self.pool(price_per_gpu_hour=3)).pools[0].price_per_gpu_hour, 3.0)
+
+    def test_a_gpu_model_must_be_a_node_label_value(self):
+        # The model becomes the nvidia.com/gpu.product label of every kwok node in the pool. These were all accepted:
+        # the first two gave Node manifests the API server refuses, and an empty `gpu_model:` named the model "None".
+        for model in ("NVIDIA H100 80GB", "h100/80gb", None, ["H100"], {"name": "H100"}, True, "-h100", "h" * 64):
+            with self.subTest(model=model), self.assertRaisesRegex(FleetError, "gpu_model .* must be a label value"):
+                parse(self.pool(gpu_model=model))
+        for model, read in (("NVIDIA-H100-80GB-HBM3", "NVIDIA-H100-80GB-HBM3"), ("Tesla_T4.v2", "Tesla_T4.v2"), (4090, "4090"),
+                            ("h" * 63, "h" * 63)):
+            with self.subTest(model=model):
+                self.assertEqual(parse(self.pool(gpu_model=model)).pools[0].gpu_model, read)
+        self.assertEqual(parse(self.pool()).pools[0].gpu_model, "NVIDIA-H100-80GB-HBM3")          # the default
+
     def test_a_pool_cannot_relabel_its_gpus(self):
         # kwok writes the pool's labels last, so this one would have put L40S labels on nodes the model treats as H100.
         with self.assertRaisesRegex(FleetError, "nvidia.com/gpu.product"):

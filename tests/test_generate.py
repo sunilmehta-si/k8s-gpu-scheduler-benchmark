@@ -24,6 +24,32 @@ class GenerateTests(unittest.TestCase):
         self.assertTrue(50 < rate < 70, rate)                                # Poisson around 60/hour
 
 
+    def test_no_job_is_larger_than_the_cap_even_with_one_replica(self):
+        # The cap only halved replicas, so a job of one replica kept its 4 or 8 GPUs whatever the cap said:
+        # --max-job-share 0.1 on the 32-GPU lab (3 GPUs) wrote 8-GPU jobs, a quarter of the fleet each.
+        jobs = generate(TraceSpec(hours=8, jobs_per_hour=20, max_gpus_per_node=8, max_job_gpus=3))
+        self.assertEqual(max(j.gpus for j in jobs), 3)
+        self.assertTrue(all(j.replicas >= 1 and j.gpus_per_replica >= 1 for j in jobs))
+        uncapped = generate(TraceSpec(hours=8, jobs_per_hour=20, max_gpus_per_node=8))
+        self.assertEqual([j.id for j in jobs], [j.id for j in uncapped])       # the same arrivals, only smaller jobs
+        roomy = generate(TraceSpec(hours=8, jobs_per_hour=20, max_gpus_per_node=8, max_job_gpus=16))
+        self.assertEqual([j for j in roomy if j.replicas == 1],
+                         [j for j in uncapped if j.replicas == 1])             # a cap of a node or more shrinks none
+
+    def test_cli_max_job_share_is_the_largest_job(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        from gpu_sched_bench.trace import parse
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["trace", "generate", "--fleet", str(Path(__file__).resolve().parents[1] / "fleets/lab-32.yaml"),
+                                   "--max-job-share", "0.1"]), 0)
+        self.assertLessEqual(max(j.gpus for j in parse(out.getvalue().splitlines())), 3)     # a tenth of 32 GPUs
+
+
 class PinTrainingTests(unittest.TestCase):
     def test_only_training_is_pinned(self):
         jobs = generate(TraceSpec(hours=12, jobs_per_hour=20, seed=4, pin_training="H100"))

@@ -87,6 +87,8 @@ def generate(spec: TraceSpec) -> list[Job]:
         gpus = min(_pick(rng, shape.gpus_per_replica), node_gpus)
         while job_gpus and replicas > 1 and replicas * gpus > job_gpus:
             replicas //= 2          # a job bigger than the cap could never be placed, so shrink it
+        if job_gpus:
+            gpus = min(gpus, job_gpus)      # down to one replica and still over the cap: the replica shrinks too
         minutes = shape.median_minutes * math.exp(rng.gauss(0, shape.sigma))
         n += 1
         jobs.append(Job(id=f"{kind}-{n:05d}", arrival_s=round(t, 1), team=rng.choices(teams, weights=team_weights)[0],

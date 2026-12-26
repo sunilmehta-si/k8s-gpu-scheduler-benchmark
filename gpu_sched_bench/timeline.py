@@ -20,7 +20,17 @@ def timeline(results: dict, stack: str) -> str:
     placed = sorted((r for r in rows if r["node"]), key=lambda r: (r["node"], r["placed_s"] or 0.0, r["job"], r["replica"]))
     for r in placed:
         lines.append(f"| {r['node']} | {r['job']} | {r['replica']} | {_h(r['placed_s'])} | {_h(r['start_s'])} | {_h(r['end_s'])} |")
-    never = sorted({r["job"] for r in rows if not r["node"]})
+    replicas: dict[str, int] = {}
+    unplaced: dict[str, int] = {}
+    for r in rows:
+        replicas[r["job"]] = replicas.get(r["job"], 0) + 1
+        if not r["node"]:
+            unplaced[r["job"]] = unplaced.get(r["job"], 0) + 1
+    never = sorted(j for j, n in unplaced.items() if n == replicas[j])
+    partly = sorted(j for j, n in unplaced.items() if n < replicas[j])     # in the table above for the replicas placed
     if never:
         lines += ["", f"Never placed: {', '.join(never)}."]
+    if partly:
+        lines += ["", "Partly placed: " + ", ".join(f"{j} ({unplaced[j]} of {replicas[j]} replicas never got a node)"
+                                                    for j in partly) + "."]
     return "\n".join(lines) + "\n"

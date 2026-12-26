@@ -52,6 +52,13 @@ class ClusterRunTests(unittest.TestCase):
             {"job": "a", "replica": 0, "node": "n-000", "placed_s": 30.0, "start_s": 30.0, "end_s": 630.0},
             {"job": "b", "replica": 0, "node": "n-001", "placed_s": 90.0, "start_s": 90.0, "end_s": 690.0}])
 
+    def test_a_stack_without_manifests_is_refused_before_the_cluster_is_touched(self):
+        # A mistyped --stack created the fake GPU nodes, waited for them, and only then said there was no such stack.
+        kube = FakeKubectl()
+        with self.assertRaisesRegex(ValueError, "no manifests for stack 'kia'"):
+            run_cluster(kube, FLEET, JOBS, "kia", {}, speedup=60, timeout_s=0, clock=Clock(0.0), sleep=lambda s: None)
+        self.assertEqual(kube.applied, [])
+
     def test_timeout_reports_what_finished(self):
         clock = Clock(0.0)
         doc = run_cluster(FakeKubectl(), FLEET, JOBS, "default", {}, speedup=60, timeout_s=30, poll_s=10,
@@ -74,6 +81,30 @@ class ClusterRunTests(unittest.TestCase):
         self.assertLess(clock.t - ts("2026-10-15T00:00:00Z"), 5)
         self.assertIn("1/2 pods finished, 1 failed", logs)
         self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 1)
+
+
+class EarlierRunTests(unittest.TestCase):
+    """`make cluster` reuses the kind cluster. Run twice with one stack, the second run's Jobs were already there and
+    finished: nothing new ran, and the first run's pods were read as the second's."""
+
+    def test_pods_left_by_an_earlier_run_stop_the_run_before_anything_is_submitted(self):
+        from gpu_sched_bench.cluster.collect import ts
+        from gpu_sched_bench.cluster.kube import KubeError
+        earlier = [finished_pod("a", "n-000", 0, 10), finished_pod("b", "n-001", 1, 11)]      # ten minutes ago
+        kube = FakeKubectl({"pods": {"items": earlier}})
+        clock = Clock(ts("2026-10-15T00:10:00Z"))
+        with self.assertRaisesRegex(KubeError, "2 benchmark pod\\(s\\) from an earlier run.*a-0, b-0.*fresh cluster"):
+            run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        kinds = {d["kind"] for chunk in kube.applied for d in yaml.safe_load_all(chunk) if d}
+        self.assertEqual(kinds, {"Node"})                                    # no queues and no Jobs
+
+    def test_pods_bound_as_the_run_starts_are_its_own(self):
+        # Whole-second pod times can read up to a second before the clock that submitted them.
+        from gpu_sched_bench.cluster.collect import ts
+        kube = FakeKubectl({"pods": {"items": [finished_pod("a", "n-000", 0, 10), finished_pod("b", "n-001", 1, 11)]}})
+        clock = Clock(ts("2026-10-15T00:00:00Z") + 0.9)
+        doc = run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 2)
 
 
 class NodesReadyTests(unittest.TestCase):

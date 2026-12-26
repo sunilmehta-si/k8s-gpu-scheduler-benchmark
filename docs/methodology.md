@@ -7,7 +7,7 @@ Each run reports placement and queueing outcomes, not GPU performance.
 
 | Metric | Definition |
 |---|---|
-| Makespan | Time from the first arrival until the last job finishes |
+| Makespan | Time from the start of the trace (second 0, which the first arrival can come after) until the last job finishes |
 | GPU utilisation | GPU-time held by placed replicas / (fleet GPUs x makespan) |
 | Useful utilisation | The same, minus GPU-time held by gang replicas still waiting for the rest of their gang |
 | Queue wait | From a job's arrival until its *last* replica starts (when the job as a whole can run); nearest-rank percentiles |
@@ -50,7 +50,10 @@ so pods of jobs submitted together interleave, and that's how half-placed gangs 
 ## Reading sweeps and ablations
 
 - **`gsb sweep`** repeats the comparison over many seeded traces and reports mean, standard deviation and range per
-  metric, plus how many seeds each stack was cheapest on. Quote these, not a single trace.
+  metric, plus how many seeds each stack was cheapest on. Quote these, not a single trace. A stack that leaves jobs
+  unfinished on a seed (a deadlock) stopped early there, which reads as a short makespan and a low cost: the sweep
+  lists those seeds (`unfinished_seeds`), does not count the stack as cheapest on them and marks none of its means
+  as the best.
 - **`gsb ablate`** starts from the default scheduler (random placement) and switches on one behaviour at a time
   (gang, bin-packing, quotas, borrowing, reclaim), plus bin-packing alone and GPU spreading alone. It attributes a
   stack's advantage to the behaviour behind it. On the 256-GPU sample trace, spreading by GPUs is what costs time

@@ -94,3 +94,84 @@ class CliTests(unittest.TestCase):
                      TraceSpec(hours=float("nan")), TraceSpec(hours=float("inf")), TraceSpec(hours=0)):
             with self.subTest(spec=(spec.jobs_per_hour, spec.hours)), self.assertRaises(ValueError):
                 generate(spec)
+
+
+class OutputFileTests(unittest.TestCase):
+    """Every command that writes a file wrote it with no error handling: a directory that is not there, or one that may
+    not be written, ended in a traceback after the work was done."""
+
+    FLEET, TRACE = "fleets/lab-32.yaml", "traces/lab-32-smoke.jsonl"
+
+    def run_cli(self, argv):
+        import io as _io
+        from contextlib import redirect_stderr
+        out, err = _io.StringIO(), _io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_output_file_that_cannot_be_written_is_an_error_not_a_traceback(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = str(Path(tmp) / "no-such-directory" / "out")
+            runs = Path(tmp) / "runs/1/cluster-kai"
+            runs.mkdir(parents=True)
+            (runs / "cluster-kai.json").write_text(Path("results/cluster/cluster-kai.json").read_text())
+            commands = [["simulate", "--fleet", self.FLEET, "--trace", self.TRACE, "--stacks", "kai", "-o", missing],
+                        ["ablate", "--fleet", self.FLEET, "--trace", self.TRACE, "-o", missing],
+                        ["sweep", "--fleet", self.FLEET, "--seeds", "1", "--hours", "1", "--stacks", "kai", "-o", missing],
+                        ["trace", "generate", "--fleet", self.FLEET, "--hours", "1", "-o", missing],
+                        ["report", "results/lab-32.json", "-o", missing],
+                        ["chart", "results/lab-32.json", "-o", missing],
+                        ["repeats", str(Path(tmp) / "runs"), "-o", missing],
+                        ["repeats", str(Path(tmp) / "runs"), "--markdown", missing]]
+            for argv in commands:
+                with self.subTest(command=" ".join(argv[:2])):
+                    code, _, err = self.run_cli(argv)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"gsb: cannot write {missing}: No such file or directory", err)
+            self.assertEqual(self.run_cli(["simulate", "--fleet", self.FLEET, "--trace", self.TRACE, "-o", tmp])[0], 2)
+
+    def test_versions_reports_an_output_it_cannot_write(self):
+        import tempfile
+        from datetime import date
+        from pathlib import Path
+        from unittest import mock
+
+        from gpu_sched_bench import versions
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = str(Path(tmp) / "no-such-directory" / "out")
+            for flag in ("--json", "--output"):
+                with self.subTest(flag=flag), \
+                        mock.patch.object(versions, "github_latest", return_value=versions.Release("v0.0.1", date(2026, 1, 1))), \
+                        mock.patch.object(versions, "github_stable", return_value=[]), \
+                        mock.patch.object(versions, "github_release_body",
+                                          return_value=versions.read_pins()["KIND_NODE_IMAGE"]):
+                    code, _, err = self.run_cli(["versions", flag, missing])
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"gsb: cannot write {missing}", err)
+
+    def test_a_cluster_run_whose_output_cannot_be_written_prints_its_results_instead_of_losing_them(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from gpu_sched_bench.cluster import kube
+
+        class Kind(kube.FakeKubectl):
+            def __init__(self, context=None):
+                super().__init__()
+
+            def current_context(self):
+                return "kind-gsb"
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(kube, "Kubectl", Kind):
+            missing = str(Path(tmp) / "no-such-directory" / "cluster-kai.json")
+            code, out, err = self.run_cli(["cluster", "run", "--stack", "kai", "--fleet", self.FLEET, "--trace", self.TRACE,
+                                           "--timeout", "0", "--speedup", "1000000", "-o", missing])
+        self.assertEqual(code, 2)
+        self.assertIn(f"gsb: cannot write {missing}: No such file or directory", err)
+        self.assertIn("standard output", err)
+        self.assertEqual(json.loads(out)["mode"], "cluster")              # the run is not lost with the file
