@@ -102,3 +102,26 @@ class CostTests(unittest.TestCase):
         c = metrics.cost(simulate(self.PRICED, jobs, pol))
         # a2 ran 1700 s and had not reached its first 30-minute checkpoint, so all of it was lost
         self.assertEqual(c["preempted_work"], round(8 * 1700 / 3600 * 3.6, 2))
+
+
+class MakespanDefinitionTests(unittest.TestCase):
+    """The methodology said makespan runs from the first arrival. The model and the cluster runs both count from second
+    0 of the trace, and bill the fleet from then: on lab-32-8h the first job arrives 563.5 s in."""
+
+    def test_the_run_is_timed_and_billed_from_second_zero_and_the_methodology_says_so(self):
+        from pathlib import Path
+
+        from gpu_sched_bench.cluster.collect import PodRun
+        from gpu_sched_bench.cluster.result import to_result
+        fleet = parse({"name": "t", "pools": [{"name": "n", "count": 1, "gpus_per_node": 8, "price_per_gpu_hour": 3.6}]})
+        late = [Job("a", 600, "a", "training", 1, 8, 100)]                   # the only job arrives 600 s in
+        model = simulate(fleet, late, Policy("default"))
+        self.assertEqual(model.makespan, 700)
+        self.assertEqual(metrics.core(model)["utilisation"], round(100 / 700, 4))
+        self.assertEqual(metrics.cost(model)["total"], round(8 * 700 * 3.6 / 3600, 2))
+        pod = PodRun("a", "a-0", "n-000", 50.0, 50.0, 60.0, "Succeeded")      # replayed at 10x from wall second 50
+        self.assertEqual(to_result(fleet, late, [pod], "kai", 50.0, 10.0).makespan, 700)
+        doc = (Path(__file__).resolve().parents[1] / "docs/methodology.md").read_text()
+        self.assertIn("| Makespan | Time from the start of the trace (second 0, which the first arrival can come after) until the "
+                      "last job finishes |", doc)
+        self.assertNotIn("Time from the first arrival", doc)

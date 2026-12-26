@@ -7,7 +7,7 @@ Each run reports placement and queueing outcomes, not GPU performance.
 
 | Metric | Definition |
 |---|---|
-| Makespan | Time from the first arrival until the last job finishes |
+| Makespan | Time from the start of the trace (second 0, which the first arrival can come after) until the last job finishes |
 | GPU utilisation | GPU-time held by placed replicas / (fleet GPUs x makespan) |
 | Useful utilisation | The same, minus GPU-time held by gang replicas still waiting for the rest of their gang |
 | Queue wait | From a job's arrival until its *last* replica starts (when the job as a whole can run); nearest-rank percentiles |
