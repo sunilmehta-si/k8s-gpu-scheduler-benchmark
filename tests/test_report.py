@@ -19,6 +19,27 @@ class ReportTests(unittest.TestCase):
         tie = {"a": {"x": 1}, "b": {"x": 1}}
         self.assertNotIn("**", _row("X", ("x",), True, lambda v, m: str(v), tie))   # nothing to highlight
 
+    def test_a_stack_that_left_jobs_unfinished_is_not_the_best_at_anything_but_finishing(self):
+        # Two gangs that each need both nodes: pod by pod, the default stack gives each one node and nothing ever runs.
+        # It stopped at 0.0 h having spent $0, and the report put both in bold as the best time and the lowest cost.
+        from gpu_sched_bench import results
+        from gpu_sched_bench.fleet import parse
+        from gpu_sched_bench.trace import Job
+        fleet = parse({"name": "t", "pools": [{"name": "n", "count": 2, "gpus_per_node": 8, "price_per_gpu_hour": 2.0}]})
+        jobs = [Job("g1", 0, "a", "training", 2, 8, 600, 0, True), Job("g2", 0, "b", "training", 2, 8, 600, 0, True)]
+        doc = results.run(fleet, jobs, ["default", "kueue", "kai"], "none")
+        self.assertEqual([doc["stacks"][s]["jobs_finished"] for s in ("default", "kueue", "kai")], [0, 2, 2])
+        rows = {line.split(" <sub>")[0].strip("| "): line for line in to_markdown(doc).splitlines() if "<sub>" in line}
+        self.assertEqual(rows["Jobs finished"].split(" | ")[1:], ["0/2", "**2/2**", "**2/2** |"])
+        for label in ("Makespan (h)", "Fleet cost until the last job finished", "GPU-h idle while work waited",
+                      "Idle GPUs too small for waiting work"):
+            with self.subTest(row=label):
+                self.assertNotIn("**", rows[label].split(" | ")[1])        # the default stack's cell
+        # among the stacks that finished, the best is still marked
+        stacks = {"a": {"x": 1.0, "jobs": 2, "jobs_finished": 1}, "b": {"x": 3.0, "jobs": 2, "jobs_finished": 2},
+                  "c": {"x": 4.0, "jobs": 2, "jobs_finished": 2}}
+        self.assertEqual(_row("X", ("x",), False, lambda v, m: str(v), stacks), "| X <sub>lower is better</sub> | 1.0 | **3.0** | 4.0 |")
+
     def test_report_from_a_real_run(self):
         out = Path(tempfile.mkdtemp()) / "r.json"
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):

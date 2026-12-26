@@ -31,9 +31,16 @@ def _get(data: dict, path: tuple):
     return data
 
 
+def finished(stack: dict) -> bool:
+    """Every job ended. A stack that deadlocked, or a cluster run that timed out, stops early: its time to finish, its
+    cost and its idle GPU-hours are those of the part it ran, lower than any stack that did the work, and not a best."""
+    return stack.get("jobs_finished", stack.get("jobs")) == stack.get("jobs")
+
+
 def _row(label: str, path: tuple, higher: bool, fmt, stacks: dict) -> str:
     values = {s: _get(m, path) for s, m in stacks.items()}
-    numeric = {s: v for s, v in values.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    numeric = {s: v for s, v in values.items() if isinstance(v, (int, float)) and not isinstance(v, bool)
+               and (finished(stacks[s]) or path == ("jobs_finished",))}
     best = set()
     if len(set(numeric.values())) > 1:
         target = (max if higher else min)(numeric.values())

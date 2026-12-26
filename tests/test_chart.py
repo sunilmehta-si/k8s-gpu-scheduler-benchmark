@@ -22,6 +22,25 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(sum(1 for b in bars if b.get("class") == "best"), 0 + 0 + 1)
         self.assertIn("prefers-color-scheme: dark", root.find(f"{ns}style").text)
 
+    def test_a_stack_that_left_jobs_unfinished_is_never_the_green_bar(self):
+        # Deadlocked at once, the default stack "finished" in 0.0 h and was drawn as the best time to finish all work.
+        from gpu_sched_bench import results
+        from gpu_sched_bench.fleet import parse
+        from gpu_sched_bench.trace import Job
+        fleet = parse({"name": "t", "pools": [{"name": "n", "count": 2, "gpus_per_node": 8, "price_per_gpu_hour": 2.0}]})
+        jobs = [Job("g1", 0, "a", "training", 2, 8, 600, 0, True), Job("g2", 0, "b", "training", 2, 8, 600, 0, True),
+                Job("nb", 700, "a", "notebook", 1, 1, 600)]
+        doc = results.run(fleet, jobs, ["default", "kueue", "kai"], "none")
+        self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 0)
+        self.assertLess(doc["stacks"]["default"]["makespan_h"], doc["stacks"]["kai"]["makespan_h"])
+        root = ET.fromstring(svg(doc))
+        ns = "{http://www.w3.org/2000/svg}"
+        bars = root.findall(f"{ns}rect")
+        self.assertEqual([b.get("class") for b in bars[0::3]], ["b"] * 3)      # the default stack's bar in each panel
+        self.assertIn("Not ranked, for leaving jobs unfinished: default.", root.find(f"{ns}desc").text)
+        done = json.loads((ROOT / "results/mixed-256.json").read_text())
+        self.assertNotIn("Not ranked", ET.fromstring(svg(done)).find(f"{ns}desc").text)
+
     def test_cli(self):
         import tempfile
 
