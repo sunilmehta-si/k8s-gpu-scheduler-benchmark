@@ -8,6 +8,14 @@
   ten-trace sweep Kueue's mean cost per useful GPU-hour is $5.08 (was $5.11), and Kueue with bin-packing and KAI
   are $4.93 (were $4.92). The order of the stacks, the 23.5 h and $4.57 at data-centre scale, the lab-32 results
   and everything measured on the cluster are unchanged.
+- `gsb cluster run` stops when the cluster still holds benchmark pods from an earlier run. Applying the same Jobs
+  again starts nothing, and the old pods were read as the new run's: every job finished on arrival and `--strict`
+  passed. It refuses an unknown `--stack` before it creates the fake nodes.
+- `gsb manifests` and `gsb cluster run` refuse a trace whose team or job names Kubernetes would refuse (`Research`,
+  `Train_1`), and a fleet whose `gpu_model` is no label value (`NVIDIA H100 80GB`), before anything is applied. `gsb
+  simulate` takes any text, as before.
+- A sweep row has `unfinished` for a stack that left jobs unfinished, and the sweep `unfinished_seeds`; both are
+  written only when it happened, so the committed sweeps are unchanged.
 
 ### Fixed
 - An evicted job is placed again in the same moment when a node has room for it. The simulator queued the victim
@@ -47,6 +55,18 @@
   cluster timeout may be 0).
 - `gsb versions` passed a node image pin that held only part of its digest, or a tag with no digest. A pin now needs
   the whole `@sha256:` digest.
+- A stack that deadlocked was ranked best. Its makespan and cost are those of the part it ran: on lab-32 at 5 jobs
+  an hour, seed 10, default-binpack stopped with 5 of 44 jobs unfinished and the sweep counted it cheapest. Reports,
+  charts and the sweep leave such a run out of the ranking and say so.
+- Cluster results: a pod bound in the last half second before a timed-out collection gave negative GPU time and a
+  negative team cost. A gang pod that kwok ended before its partner started counted as stranded until the partner
+  started, so useful utilisation read 0.
+- `gsb trace generate --max-job-share` caps a job of one replica too; `0.1` on lab-32 wrote 8-GPU jobs.
+- `gsb timeline` listed a half-placed gang on its node and under "Never placed" as well.
+- An output file that cannot be written is an error in every command, not a traceback; a cluster run prints its
+  results instead of losing them. A time or price too large for a float is refused.
+- docs/methodology.md said makespan runs from the first arrival. The model and the cluster runs count, and bill,
+  from second 0.
 
 ### Added
 - The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`
