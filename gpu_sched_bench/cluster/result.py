@@ -58,7 +58,10 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
     # A run that finished ends with its last pod. Collection comes later, by up to a poll interval, which the speedup
     # turns into trace minutes of idle, billed GPUs; it counts only while some pod is still unfinished.
     unfinished = any(e is None for r in records.values() for e in r.replica_end)
-    makespan = max(ends + ([trace_time(collected_at)] if collected_at and unfinished else []) + [t_first])
+    # Nor does a run end before a pod it counts was placed or started: a pod time is read as the middle of its second,
+    # which for a pod bound in the last half second before a timed-out collection is after the collection itself.
+    held = [t for r in records.values() for t in (*r.placed_at, *r.replica_start) if t is not None]
+    makespan = max(ends + held + ([trace_time(collected_at)] if collected_at and unfinished else []) + [t_first])
     allocated = stranded = 0.0
     events: list[tuple[float, str, int]] = []      # (time, node, +gpus allocated / -gpus freed)
     for rec in records.values():
