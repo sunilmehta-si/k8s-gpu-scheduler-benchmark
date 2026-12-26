@@ -28,7 +28,10 @@ gsb simulate --stacks kai --fleet fleets/lab-32.yaml --trace traces/lab-32-smoke
 gsb compare model-kai.json cluster-kai.json
 ```
 
-Use a fresh cluster per stack: schedulers installed side by side would compete for the same pods.
+Use a fresh cluster per stack: schedulers installed side by side would compete for the same pods. Use one per run
+as well, or delete the `gsb-*` namespaces in between: `gsb cluster run` stops when the cluster still holds benchmark
+pods from an earlier run, because applying the same Jobs again starts nothing and the old pods would be read as the
+new run's.
 
 Both `gsb cluster run` and the install scripts refuse a kubectl context that is not a kind cluster (`kind-*`):
 they add fake GPU nodes and cluster-wide schedulers, which a real cluster would start using. For a throwaway test

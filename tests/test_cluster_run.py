@@ -76,6 +76,30 @@ class ClusterRunTests(unittest.TestCase):
         self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 1)
 
 
+class EarlierRunTests(unittest.TestCase):
+    """`make cluster` reuses the kind cluster. Run twice with one stack, the second run's Jobs were already there and
+    finished: nothing new ran, and the first run's pods were read as the second's."""
+
+    def test_pods_left_by_an_earlier_run_stop_the_run_before_anything_is_submitted(self):
+        from gpu_sched_bench.cluster.collect import ts
+        from gpu_sched_bench.cluster.kube import KubeError
+        earlier = [finished_pod("a", "n-000", 0, 10), finished_pod("b", "n-001", 1, 11)]      # ten minutes ago
+        kube = FakeKubectl({"pods": {"items": earlier}})
+        clock = Clock(ts("2026-10-15T00:10:00Z"))
+        with self.assertRaisesRegex(KubeError, "2 benchmark pod\\(s\\) from an earlier run.*a-0, b-0.*fresh cluster"):
+            run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        kinds = {d["kind"] for chunk in kube.applied for d in yaml.safe_load_all(chunk) if d}
+        self.assertEqual(kinds, {"Node"})                                    # no queues and no Jobs
+
+    def test_pods_bound_as_the_run_starts_are_its_own(self):
+        # Whole-second pod times can read up to a second before the clock that submitted them.
+        from gpu_sched_bench.cluster.collect import ts
+        kube = FakeKubectl({"pods": {"items": [finished_pod("a", "n-000", 0, 10), finished_pod("b", "n-001", 1, 11)]}})
+        clock = Clock(ts("2026-10-15T00:00:00Z") + 0.9)
+        doc = run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(doc["stacks"]["default"]["jobs_finished"], 2)
+
+
 class NodesReadyTests(unittest.TestCase):
     """In run 50583459165 (default-binpack, repeat 15) the first notebook was scheduled 0.23 s after the kwok nodes were
     created and went to an H100 node, which the GPU-packing profile never does once the L40S nodes can take pods."""
