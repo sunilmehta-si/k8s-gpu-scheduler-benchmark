@@ -4,8 +4,9 @@ Wall-clock times are mapped back to trace time: (t - replay_start) * speedup + f
 pod finished, or at collection if a pod never did. Kubernetes writes pod times in whole seconds, cut down from the
 real time, while the replay starts at a fractional second; each pod time is therefore read as the middle of its second,
 and a pod is never placed before its job arrived. A gang job's start
-is when its last pod started, and its earlier pods count as stranded until then, as in the model. Preemptions are
-not visible from final pod state, so preempted work is reported as 0 for cluster runs.
+is when its last pod started, and its earlier pods count as stranded until then, as in the model, or until they ended
+if kwok ended them first. Preemptions are not visible from final pod state, so preempted work is reported as 0 for
+cluster runs.
 """
 from __future__ import annotations
 
@@ -73,7 +74,9 @@ def to_result(fleet: Fleet, jobs: list[Job], runs: list[PodRun], stack: str, rep
             until = end if end is not None else makespan
             allocated += (until - placed) * g
             if rec.job.gang:
-                stranded += ((gang_start if gang_start is not None else until) - placed) * g
+                # Stranded until the gang was whole, or until this pod ended if that came first: kwok ends a pod on
+                # schedule, and one that is gone holds no GPUs for its partner to wait on.
+                stranded += ((min(gang_start, until) if gang_start is not None else until) - placed) * g
             events += [(placed, node, g), (until, node, -g)]
     sizes = {n.name: n.gpus for n in fleet.nodes}
     order = [n.name for n in fleet.nodes]

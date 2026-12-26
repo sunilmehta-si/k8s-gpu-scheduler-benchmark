@@ -134,6 +134,7 @@ says about each outcome, match the committed file.
   fleet node, and wall time of the trace's makespan divided by the speedup.
 - kwok completes each pod once its duration has passed, whether or not the rest of its gang is running. When only
   one of a training gang's two pods fits, that pod is counted as stranded until the second one starts, but kwok then
-  ends it on schedule and the second pod runs alone. A real training job would keep waiting, so the expensive outcome
+  ends it on schedule and the second pod runs alone. If it ends before the second one starts, it is stranded for as
+  long as it ran and no longer. A real training job would keep waiting, so the expensive outcome
   of the default scheduler and Kueue is, if anything, cheaper here than it would be on real GPUs.
 - The NVIDIA Run:ai full platform and DRA-based GPU allocation are not covered yet.
