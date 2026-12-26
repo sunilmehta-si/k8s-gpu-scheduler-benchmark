@@ -23,6 +23,56 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(a, run_sweep(FLEET, ["kai"], seeds=[5], rate=6, hours=2))
 
 
+class UnfinishedRunTests(unittest.TestCase):
+    """On the 32-GPU lab at 5 jobs an hour, seed 10, default-binpack deadlocks 12.8 h in with 5 of 44 jobs unfinished; the
+    stacks that finish take 35 to 42 h. The sweep read the early stop as the shortest makespan and the lowest cost per
+    useful GPU-hour, counted the seed as a win, and said nowhere that the stack had not finished."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pathlib import Path
+
+        from gpu_sched_bench.fleet import load
+        cls.lab = load(Path(__file__).resolve().parents[1] / "fleets/lab-32.yaml")
+        cls.stacks = ["default", "default-binpack", "kai"]
+        cls.sweep = run_sweep(cls.lab, cls.stacks, seeds=[9, 10], rate=5, hours=8)
+
+    def test_the_sweep_says_which_stack_left_jobs_unfinished_on_which_seed(self):
+        self.assertEqual(self.sweep["unfinished_seeds"], {"default-binpack": [10]})
+        by_seed = {row["seed"]: row for row in self.sweep["per_seed"]}
+        self.assertEqual(by_seed[10]["unfinished"], {"default-binpack": 5})
+        self.assertNotIn("unfinished", by_seed[9])
+
+    def test_a_run_that_stopped_early_is_not_the_cheapest_of_its_seed(self):
+        row = next(r for r in self.sweep["per_seed"] if r["seed"] == 10)["stacks"]
+        self.assertLess(row["default-binpack"]["cost_per_useful_gpu_h"], row["kai"]["cost_per_useful_gpu_h"])   # as read
+        alone = run_sweep(self.lab, self.stacks, seeds=[10], rate=5, hours=8)
+        self.assertEqual(alone["cheapest_wins"], {"default": 0, "default-binpack": 0, "kai": 1})
+
+    def test_the_report_marks_no_best_for_it_and_says_why(self):
+        from gpu_sched_bench.report import to_markdown
+        md = to_markdown(run_sweep(self.lab, self.stacks, seeds=[10], rate=5, hours=8))
+        rows = {line.split(" <sub>")[0].strip("| "): line.split(" | ") for line in md.splitlines() if "<sub>" in line}
+        for label in ("Makespan (h)", "Cost per useful GPU-hour", "Queue wait p95 (min)"):
+            with self.subTest(row=label):
+                self.assertNotIn("**", rows[label][2])            # default-binpack's cell
+                self.assertIn("**", rows[label][3])               # kai, the best of those that finished
+        self.assertIn("> **default-binpack** left jobs unfinished on 1 of 1 traces (seed 10)", md)
+
+    def test_a_sweep_in_which_every_run_finished_reads_as_before(self):
+        d = run_sweep(FLEET, ["default", "kai"], seeds=[1, 2], rate=6, hours=2)
+        self.assertNotIn("unfinished_seeds", d)
+        self.assertTrue(all("unfinished" not in row for row in d["per_seed"]))
+
+    def test_a_load_curve_carries_it_per_rate(self):
+        from gpu_sched_bench.report import to_markdown
+        from gpu_sched_bench.sweep import load_curve
+        curve = load_curve(self.lab, self.stacks, seeds=[10], rates=[2.5, 5], hours=8)
+        self.assertNotIn("unfinished_seeds", curve["points"][0])
+        self.assertEqual(curve["points"][1]["unfinished_seeds"], {"default-binpack": [10]})
+        self.assertIn("> At 5 jobs/hour **default-binpack** left jobs unfinished on 1 of 1 traces (seed 10)", to_markdown(curve))
+
+
 class SweepCliTests(unittest.TestCase):
     def test_seed_parsing(self):
         from gpu_sched_bench.cli import parse_seeds

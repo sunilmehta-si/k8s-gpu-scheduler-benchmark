@@ -50,7 +50,10 @@ so pods of jobs submitted together interleave, and that's how half-placed gangs 
 ## Reading sweeps and ablations
 
 - **`gsb sweep`** repeats the comparison over many seeded traces and reports mean, standard deviation and range per
-  metric, plus how many seeds each stack was cheapest on. Quote these, not a single trace.
+  metric, plus how many seeds each stack was cheapest on. Quote these, not a single trace. A stack that leaves jobs
+  unfinished on a seed (a deadlock) stopped early there, which reads as a short makespan and a low cost: the sweep
+  lists those seeds (`unfinished_seeds`), does not count the stack as cheapest on them and marks none of its means
+  as the best.
 - **`gsb ablate`** starts from the default scheduler (random placement) and switches on one behaviour at a time
   (gang, bin-packing, quotas, borrowing, reclaim), plus bin-packing alone and GPU spreading alone. It attributes a
   stack's advantage to the behaviour behind it. On the 256-GPU sample trace, spreading by GPUs is what costs time

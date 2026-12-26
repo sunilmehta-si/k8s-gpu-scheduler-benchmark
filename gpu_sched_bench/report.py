@@ -64,25 +64,36 @@ SWEEP_ROWS = [  # (label, metric key, formatter for one number)
 ]
 
 
+def _unfinished_notes(unfinished: dict, n: int, at: str = "", then: str = "") -> list[str]:
+    """One line per stack that left jobs unfinished on some seeds: its means include runs that stopped early."""
+    return [f"> {at}**{stack}** left jobs unfinished on {len(seeds)} of {n} traces (seed{'s' if len(seeds) > 1 else ''} "
+            f"{', '.join(map(str, seeds))}). Those runs stopped early, so its numbers read better than they are{then}."
+            for stack, seeds in unfinished.items()]
+
+
 def sweep_to_markdown(sweep: dict) -> str:
     from .sweep import METRICS
     stacks = list(sweep["summary"])
     n = len(sweep["seeds"])
+    unfinished = sweep.get("unfinished_seeds", {})
     lines = [f"## {sweep['fleet']['name']}: {n} seeded traces, {sweep['rate_per_hour']:g} jobs/hour for {sweep['hours']:g} h", "",
              f"> Reference simulation. Each cell is the mean ± standard deviation over {n} traces, with the range in brackets.", "",
              "| Metric | " + " | ".join(stacks) + " |", "|---|" + "---|" * len(stacks)]
     for label, key, fmt in SWEEP_ROWS:
         lower = METRICS[key][1]
-        means = {s: sweep["summary"][s][key]["mean"] for s in stacks}
-        target = (min if lower else max)(means.values())
+        means = {s: sweep["summary"][s][key]["mean"] for s in stacks if s not in unfinished}
+        target = (min if lower else max)(means.values(), default=None)
         cells = []
         for s in stacks:
             m = sweep["summary"][s][key]
             text = f"{fmt(m['mean'])} ± {fmt(m['stdev'])} ({fmt(m['min'])}–{fmt(m['max'])})"
-            cells.append(f"**{text}**" if means[s] == target and len(set(means.values())) > 1 else text)
+            cells.append(f"**{text}**" if means.get(s) == target and len(set(means.values())) > 1 else text)
         lines.append(f"| {label} <sub>{'lower' if lower else 'higher'} is better</sub> | " + " | ".join(cells) + " |")
     wins = sweep["cheapest_wins"]
     lines.append("| Cheapest per useful GPU-hour | " + " | ".join(f"{wins[s]}/{n} seeds" for s in stacks) + " |")
+    if unfinished:
+        lines += ["", *_unfinished_notes(unfinished, n, then=": it is not marked best, and not counted as cheapest on "
+                                                              "those seeds")]
     return "\n".join(lines) + "\n"
 
 
@@ -98,6 +109,9 @@ def load_curve_to_markdown(curve: dict) -> str:
         for point in curve["points"]:
             lines.append(f"| {point['rate_per_hour']:g} | " + " | ".join(fmt(point["summary"][s][key]) for s in stacks) + " |")
         lines.append("")
+    for point in curve["points"]:
+        if point.get("unfinished_seeds"):
+            lines += [*_unfinished_notes(point["unfinished_seeds"], n, f"At {point['rate_per_hour']:g} jobs/hour "), ""]
     return "\n".join(lines)
 
 

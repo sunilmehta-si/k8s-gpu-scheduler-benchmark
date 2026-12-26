@@ -39,17 +39,26 @@ def run_sweep(fleet: Fleet, stacks: list[str], seeds: list[int], rate: float, ho
             r = simulate(fleet, jobs, replace(preset(stack, shares), seed=seed))   # placement luck varies per seed too
             core, frag, fair, cost = metrics.core(r), metrics.fragmentation(r), metrics.fairness(r), metrics.cost(r)
             row["stacks"][stack] = {k: fn(core, frag, fair, cost) for k, (fn, _) in METRICS.items()}
+            if r.unfinished:
+                # A run that deadlocks stops early: its makespan and cost are those of the part it ran, and read
+                # better than any run that did all the work. The sweep says so instead of ranking it.
+                row.setdefault("unfinished", {})[stack] = len(r.unfinished)
         per_seed.append(row)
     summary = {stack: {k: _summary([row["stacks"][stack][k] for row in per_seed]) for k in METRICS} for stack in stacks}
     wins = {stack: 0 for stack in stacks}
     for row in per_seed:
-        best = min(row["stacks"][s]["cost_per_useful_gpu_h"] for s in stacks)
-        for s in stacks:
+        done = [s for s in stacks if s not in row.get("unfinished", {})]
+        best = min((row["stacks"][s]["cost_per_useful_gpu_h"] for s in done), default=None)
+        for s in done:
             if row["stacks"][s]["cost_per_useful_gpu_h"] == best:
                 wins[s] += 1
-    return {"schema_version": 1, "tool_version": __version__, "mode": "simulation-sweep",
-            "fleet": {"name": fleet.name, "gpus": fleet.total_gpus}, "rate_per_hour": rate, "hours": hours,
-            "seeds": seeds, "quotas": quotas, "summary": summary, "cheapest_wins": wins, "per_seed": per_seed}
+    doc = {"schema_version": 1, "tool_version": __version__, "mode": "simulation-sweep",
+           "fleet": {"name": fleet.name, "gpus": fleet.total_gpus}, "rate_per_hour": rate, "hours": hours,
+           "seeds": seeds, "quotas": quotas, "summary": summary, "cheapest_wins": wins, "per_seed": per_seed}
+    unfinished = {s: [row["seed"] for row in per_seed if s in row.get("unfinished", {})] for s in stacks}
+    if any(unfinished.values()):        # written only when it happened, so a sweep where every run finished is unchanged
+        doc["unfinished_seeds"] = {s: left for s, left in unfinished.items() if left}
+    return doc
 
 
 def load_curve(fleet: Fleet, stacks: list[str], seeds: list[int], rates: list[float], hours: float = 8.0,
@@ -60,7 +69,8 @@ def load_curve(fleet: Fleet, stacks: list[str], seeds: list[int], rates: list[fl
         sweep = run_sweep(fleet, stacks, seeds, rate, hours, quotas)
         points.append({"rate_per_hour": rate,
                        "summary": {s: {k: v["mean"] for k, v in sweep["summary"][s].items()} for s in stacks},
-                       "cheapest_wins": sweep["cheapest_wins"]})
+                       "cheapest_wins": sweep["cheapest_wins"],
+                       **({"unfinished_seeds": sweep["unfinished_seeds"]} if "unfinished_seeds" in sweep else {})})
     return {"schema_version": 1, "tool_version": __version__, "mode": "simulation-load-curve",
             "fleet": {"name": fleet.name, "gpus": fleet.total_gpus}, "hours": hours, "seeds": seeds, "quotas": quotas,
             "points": points}
