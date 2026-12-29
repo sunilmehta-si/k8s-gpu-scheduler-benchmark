@@ -36,14 +36,30 @@ def _schedulable(node: dict, taints: set[tuple[str, str]]) -> bool:
     return ready and {(t.get("key"), t.get("effect")) for t in node.get("spec", {}).get("taints") or []} <= taints
 
 
+def _foreign(node: dict, gpus: dict[str, int]) -> bool:
+    """A fake node of another fleet: not one of this fleet's, or one of its names with another number of GPUs (kubectl
+    apply leaves the status of a Node that exists, and the GPUs in it, as they were)."""
+    if (node["metadata"].get("labels") or {}).get("type") != "kwok":
+        return False
+    has = ((node.get("status") or {}).get("allocatable") or {}).get("nvidia.com/gpu")
+    want = gpus.get(node["metadata"]["name"])
+    return want is None or (has is not None and str(has) != str(want))
+
+
 def wait_for_nodes(kube, fleet: Fleet, clock: Callable[[], float], sleep: Callable[[float], None],
                    timeout_s: float = 120.0, poll_s: float = 1.0) -> None:
     """Return once every kwok node can take pods. The replay used to start as soon as the nodes were created, so a pod
     arriving in the first second could be scheduled while only some nodes were schedulable."""
     taints = {m["metadata"]["name"]: {(t["key"], t["effect"]) for t in m["spec"]["taints"]} for m in kwok.node_manifests(fleet)}
+    gpus = {n.name: n.gpus for n in fleet.nodes}
     deadline = clock() + timeout_s
     while True:
         nodes = {n["metadata"]["name"]: n for n in kube.get_json("nodes").get("items", [])}
+        foreign = sorted(name for name, n in nodes.items() if _foreign(n, gpus))
+        if foreign:         # every benchmark pod selects type: kwok, so it could run on them
+            raise KubeError(f"{len(foreign)} fake GPU node(s) in this cluster are from a run with another fleet: "
+                            f"{', '.join(foreign[:5])}{', ...' if len(foreign) > 5 else ''}. Use a fresh cluster, or remove "
+                            "them first: kubectl delete node -l type=kwok")
         waiting = sorted(name for name in taints if name not in nodes or not _schedulable(nodes[name], taints[name]))
         if not waiting:
             return

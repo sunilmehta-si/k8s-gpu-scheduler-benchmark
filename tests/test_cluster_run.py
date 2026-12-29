@@ -156,6 +156,36 @@ class NodesReadyTests(unittest.TestCase):
         self.assertGreaterEqual(clock.t, 120)
 
 
+class OtherFleetNodesTests(unittest.TestCase):
+    """docs/cluster-runs.md allows a second run on the same cluster once the gsb-* namespaces are gone. The fake nodes of
+    the first run stay, and every pod's nodeSelector (type: kwok) matches them: after a run on a larger fleet the pods
+    went to nodes this fleet does not have, and the cost metrics ended the run with a KeyError."""
+
+    def run_on(self, *fleets):
+        from gpu_sched_bench import kwok
+        items = [{**n, "status": {**n["status"], "conditions": [{"type": "Ready", "status": "True"}]}}
+                 for f in fleets for n in kwok.node_manifests(f)]
+        kube = FakeKubectl({"nodes": {"items": items}})
+        clock = Clock(0.0)
+        run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+
+    def test_fake_nodes_of_another_fleet_stop_the_run(self):
+        from gpu_sched_bench.cluster.kube import KubeError
+        larger = parse({"name": "x", "pools": [{"name": "n", "count": 4, "gpus_per_node": 8}]})
+        with self.assertRaisesRegex(KubeError, r"2 fake GPU node\(s\) .* n-002, n-003.*kubectl delete node -l type=kwok"):
+            self.run_on(larger)
+
+    def test_a_node_of_the_same_name_that_kept_its_old_gpus_stops_the_run(self):
+        from gpu_sched_bench.cluster.kube import KubeError
+        # kubectl apply does not change the status of a Node that exists, and its GPUs are in the status.
+        smaller = parse({"name": "x", "pools": [{"name": "n", "count": 2, "gpus_per_node": 4}]})
+        with self.assertRaisesRegex(KubeError, r"2 fake GPU node\(s\) .* n-000, n-001"):
+            self.run_on(smaller)
+
+    def test_the_fleets_own_nodes_may_be_there_already(self):
+        self.run_on(FLEET)
+
+
 class SetupRetryTests(unittest.TestCase):
     def test_retries_until_the_webhook_is_ready(self):
         from gpu_sched_bench.cluster.kube import KubeError
