@@ -79,17 +79,18 @@ def run_cluster(kube, fleet: Fleet, jobs: list[Job], stack: str, shares: dict[st
     # Rendered before anything is applied: a stack with no manifests must not leave fake nodes behind.
     setup = manifests.render(stack, fleet, jobs, shares, speedup, part="setup")
     docs = {d["metadata"]["name"]: d for d in manifests.render(stack, fleet, jobs, shares, speedup, part="jobs")}
-    kube.apply(kwok.render(fleet))
-    log(f"created {len(fleet.nodes)} kwok nodes ({fleet.total_gpus} GPUs)")
     # Nothing is submitted yet, so a benchmark pod bound before now belongs to an earlier run on this cluster. Applying
     # the same Jobs again changes nothing, and those pods would be read as this run's: every job finished the moment
-    # it arrived, with a runtime check that passes. Left by another trace, they would end the wait below early.
+    # it arrived, with a runtime check that passes. Left by another trace, they would end the wait below early. One that
+    # is still pending would start as soon as this run's nodes exist, so the check comes before they do.
     before = clock() - TIMESTAMP_RESOLUTION_S
-    earlier = [r.name for r in collect(kube) if r.scheduled_at is not None and r.scheduled_at < before]
+    earlier = [r.name for r in collect(kube) if r.scheduled_at is None or r.scheduled_at < before]
     if earlier:
         raise KubeError(f"{len(earlier)} benchmark pod(s) from an earlier run are still in this cluster "
                         f"({', '.join(earlier[:3])}{', ...' if len(earlier) > 3 else ''}); their times would be read as "
                         "this run's. Use a fresh cluster, or delete the gsb-* namespaces first.")
+    kube.apply(kwok.render(fleet))
+    log(f"created {len(fleet.nodes)} kwok nodes ({fleet.total_gpus} GPUs)")
     wait_for_nodes(kube, fleet, clock, sleep)
     log("every kwok node is Ready")
     _apply_with_retry(kube, yaml.safe_dump_all(setup, sort_keys=False), sleep, log)

@@ -45,7 +45,8 @@ class KindOnlyTests(unittest.TestCase):
         log = Path(directory) / "calls"
         script = Path(directory) / "kubectl"
         script.write_text(f"#!/bin/sh\necho \"$*\" >> {log}\n"
-                          f"[ \"$1 $2\" = \"config current-context\" ] && echo {context}\nexit 0\n")
+                          f"[ \"$1 $2\" = \"config current-context\" ] && echo {context}\n"
+                          "case \"$*\" in *\"get pods\"*) echo '{\"items\": []}' ;; esac\nexit 0\n")     # no earlier run
         script.chmod(0o755)
         return log
 
