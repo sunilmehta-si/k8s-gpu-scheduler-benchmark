@@ -132,6 +132,27 @@ class TraceNameTests(unittest.TestCase):
                 self.assertEqual(main(["simulate", "--fleet", str(ROOT / "fleets/lab-32.yaml"), "--trace", str(trace)]), 0)
 
 
+class TaintedPoolTests(unittest.TestCase):
+    """The simulator schedules on every pool of the fleet, tainted or not. The kwok nodes carry the pool's taints, and the
+    pods tolerated only kwok's own: on a cluster no pod could ever land there and the run waited out its timeout."""
+
+    TAINTED = parse({"name": "t", "pools": [
+        {"name": "h", "count": 1, "gpus_per_node": 8, "taints": ["nvidia.com/gpu=present:NoSchedule", "team=ml:NoExecute"]},
+        {"name": "l", "count": 1, "gpus_per_node": 8, "taints": ["nvidia.com/gpu=present:NoSchedule"]}]})
+
+    def test_every_stacks_pods_tolerate_the_taints_of_the_fleets_nodes(self):
+        from gpu_sched_bench import kwok
+        taints = {(t["key"], t["effect"]) for n in kwok.node_manifests(self.TAINTED) for t in n["spec"]["taints"]}
+        self.assertEqual(len(taints), 3)
+        for stack in manifests.STACKS:
+            for doc in manifests.render(stack, self.TAINTED, JOBS, {"research": 0.5, "product": 0.5}, part="jobs"):
+                spec = doc["spec"]["tasks"][0]["template"] if "tasks" in doc["spec"] else doc["spec"]["template"]
+                tolerations = spec["spec"]["tolerations"]
+                with self.subTest(stack=stack, job=doc["metadata"]["name"]):
+                    self.assertEqual({(t["key"], t["effect"]) for t in tolerations if t["operator"] == "Exists"}, taints)
+                    self.assertEqual(len(tolerations), 3)                    # each once
+
+
 class KueueManifestTests(unittest.TestCase):
     def test_team_queues_in_a_cohort_with_reclaim(self):
         docs = manifests.render("kueue", FLEET, JOBS, {"research": 0.5, "product": 0.5}, part="setup")

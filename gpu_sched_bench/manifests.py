@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .fleet import LABEL_VALUE, Fleet
-from .kwok import KWOK_TAINT
+from .kwok import KWOK_TAINT, parse_taint
 from .trace import Job
 
 PLACEHOLDER_IMAGE = "registry.k8s.io/pause:3.10"   # never runs: kwok nodes have no kubelet
@@ -324,6 +324,19 @@ SCHEDULER_CONFIG = {"volcano-binpack": volcano_binpack_scheduler, "default-binpa
                     "kueue-binpack": kube_binpack_scheduler}
 
 
+def _tolerate_fleet(workload: dict, fleet: Fleet) -> dict:
+    """Let a job's pods onto the fleet's tainted pools, as the simulator does: `taints` describe the nodes, and every job
+    of the trace may use every node (of its gpu_model)."""
+    spec = workload["spec"]
+    for template in [task["template"] for task in spec["tasks"]] if "tasks" in spec else [spec["template"]]:
+        tolerations = template["spec"]["tolerations"]
+        for taint in (parse_taint(t) for pool in fleet.pools for t in pool.taints):
+            toleration = {"key": taint["key"], "operator": "Exists", "effect": taint["effect"]}
+            if toleration not in tolerations:
+                tolerations.append(toleration)
+    return workload
+
+
 def render(stack: str, fleet: Fleet, jobs: list[Job], quotas: dict[str, float], speedup: float = 1.0,
            part: str = "all", kube_version: str = KUBE_VERSION) -> list[dict]:
     if stack not in STACKS:
@@ -338,6 +351,6 @@ def render(stack: str, fleet: Fleet, jobs: list[Job], quotas: dict[str, float], 
     if part in ("all", "setup"):
         docs += common_setup(jobs) + setup_fn(fleet, jobs, quotas)
     if part in ("all", "jobs"):
-        docs += [workload_fn(j, speedup, quotas) if stack in QUOTA_AWARE_WORKLOADS else workload_fn(j, speedup)
-                 for j in jobs]
+        docs += [_tolerate_fleet(workload_fn(j, speedup, quotas) if stack in QUOTA_AWARE_WORKLOADS
+                                 else workload_fn(j, speedup), fleet) for j in jobs]
     return docs
