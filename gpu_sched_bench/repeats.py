@@ -12,6 +12,7 @@ import statistics
 from pathlib import Path
 
 from . import __version__
+from .report import finished
 from .results import loads
 
 # Metrics kept per run: (key, extractor from one stack's cluster results)
@@ -85,16 +86,23 @@ def run_key(run: str) -> tuple:
 
 
 def collect(root: Path) -> tuple[list[dict], list[str]]:
-    """Read `<root>/<run id>/**/cluster-*.json`. Returns the rows and the files skipped for a failed runtime check."""
+    """Read `<root>/<run id>/**/cluster-*.json`. Returns the rows, and the files skipped with the reason: a failed runtime
+    check, or jobs left unfinished. A run cut off by its timeout passes the check on the pods that ran, and its time and
+    cost are those of the part it ran."""
     rows, skipped = [], []
     for path in sorted(root.glob("*/**/cluster-*.json")):
         run = run_label(root, path)
         data = loads(path.read_text(), str(path))
         check = data.get("runtime_check")
         if not (isinstance(check, dict) and check.get("ok")):
-            skipped.append(str(path))
+            skipped.append(f"{path}: it failed its runtime check")
             continue
-        rows += record(run, data)
+        for row in record(run, data):
+            stack = data["stacks"][row["stack"]]
+            if finished(stack):
+                rows.append(row)
+            else:
+                skipped.append(f"{path}: {row['stack']} finished {stack['jobs_finished']} of {stack['jobs']} jobs")
     if not rows:
         raise ValueError(f"no passing cluster results under {root} (expected <run id>/**/cluster-*.json)")
     rows.sort(key=lambda r: (run_key(r["run"]), r["stack"]))

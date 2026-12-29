@@ -314,8 +314,8 @@ def _cmd_repeats(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
-    for path in skipped:
-        print(f"gsb: skipped {path}: it failed its runtime check", file=sys.stderr)
+    for file_and_reason in skipped:
+        print(f"gsb: skipped {file_and_reason}", file=sys.stderr)
     for run, stacks in missing_stacks(rows).items():
         print(f"gsb: warning: run {run} has no result for {', '.join(stacks)}; those stacks' medians rest on fewer runs",
               file=sys.stderr)

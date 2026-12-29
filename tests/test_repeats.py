@@ -169,6 +169,21 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("run 7", err.getvalue())
         self.assertEqual(repeats.missing_stacks([row("1", "kai", 4.0), row("1-r2", "kai", 4.0)]), {})
 
+    def test_a_run_that_timed_out_with_jobs_unfinished_is_left_out_and_named(self):
+        # --strict checks the pods that did run, so a run cut off by --timeout passes and is uploaded. Its time to finish
+        # and cost are those of the part it ran: here the lowest cost of the three, which would have been an outcome.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for run, cost, done in (("7", 4.0, 12), ("8", 2.5, 9), ("9", 4.1, 12)):
+                path = root / run / "cluster-kai" / "cluster-kai.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps(cluster_file({"kai": {**stack_result(cost), "jobs": 12, "jobs_finished": done}})))
+            with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["repeats", tmp]), 0)
+        kai = json.loads(out.getvalue())["summary"]["stacks"]["kai"]
+        self.assertEqual((kai["runs"], kai["cost_per_useful_gpu_h"]["min"], len(kai["outcomes"])), (2, 4.0, 1))
+        self.assertRegex(err.getvalue(), r"skipped .*8/cluster-kai/cluster-kai.json: kai finished 9 of 12 jobs")
+
     def test_an_empty_directory_exits_2(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
             self.assertEqual(main(["repeats", tmp]), 2)
