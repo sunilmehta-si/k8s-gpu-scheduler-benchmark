@@ -33,6 +33,9 @@ def run_sweep(fleet: Fleet, stacks: list[str], seeds: list[int], rate: float, ho
     for seed in seeds:
         jobs = generate(TraceSpec(hours=hours, jobs_per_hour=rate, seed=seed, max_gpus_per_node=fleet.max_gpus_per_node,
                                   max_job_gpus=max(1, int(fleet.total_gpus * max_job_share))))
+        if not jobs:        # it ran for no time at no cost: $0.00 per useful GPU-hour in every stack's mean and wins
+            raise ValueError(f"seed {seed}: no job arrives in {hours:g} h at {rate:g} jobs/hour; raise the rate or the "
+                             "window, or leave the seed out")
         shares = equal_quotas([j.team for j in jobs]) if quotas == "equal" else {}
         row = {"seed": seed, "jobs": len(jobs), "stacks": {}}
         for stack in stacks:

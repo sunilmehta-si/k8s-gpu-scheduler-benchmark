@@ -22,6 +22,12 @@ class SweepTests(unittest.TestCase):
         a = run_sweep(FLEET, ["kai"], seeds=[5], rate=6, hours=2)
         self.assertEqual(a, run_sweep(FLEET, ["kai"], seeds=[5], rate=6, hours=2))
 
+    def test_a_seed_on_which_no_job_arrives_is_refused(self):
+        # At one job in two hours, three of these six traces are empty. Each counted as a run at $0.00 per useful GPU-hour
+        # with fairness 0, a win for every stack, and pulled the means down.
+        with self.assertRaisesRegex(ValueError, r"seed 2: no job arrives in 1 h at 0\.5 jobs/hour"):
+            run_sweep(FLEET, ["default", "kai"], seeds=[1, 2, 3, 4, 5, 6], rate=0.5, hours=1)
+
 
 class UnfinishedRunTests(unittest.TestCase):
     """On the 32-GPU lab at 5 jobs an hour, seed 10, default-binpack deadlocks 12.8 h in with 5 of 44 jobs unfinished; the
