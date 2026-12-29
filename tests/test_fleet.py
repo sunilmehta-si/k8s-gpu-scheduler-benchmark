@@ -74,6 +74,30 @@ class PoolFieldTests(unittest.TestCase):
         with self.assertRaisesRegex(FleetError, r"unknown key\(s\) 2, True, gpu"):
             parse({"pools": [{**self.pool()["pools"][0], "gpu": 1, 2: "x", True: "y"}]})
 
+    def test_what_a_node_cannot_carry_is_refused_with_the_rule(self):
+        # The API server refuses each of these on a Node. The fleet loaded, and gsb cluster run stopped at the nodes with
+        # those of the pools before it already created.
+        cases = [("name .* at most 59 characters", {"name": "h" * 60}),             # h...h-000 is a hostname label: 63
+                 ("name .* at most 58 characters", {"name": "h" * 59, "count": 1001}),            # h...h-1000
+                 ("must be a DNS label", {"name": "h100\n"}),                       # `name: |` keeps the line break
+                 ("label 'node pool'", {"labels": {"node pool": "a"}}),
+                 ("label 'a/b/c'", {"labels": {"a/b/c": "x"}}),
+                 ("label 'tier'.*'big nodes'", {"labels": {"tier": "big nodes"}}),
+                 ("label 'tier'", {"labels": {"tier": "x" * 64}}),
+                 ("label 'tier'", {"labels": {"tier": ["a"]}}),
+                 ("taint 'gpu=a/b:NoSchedule'", {"taints": ["gpu=a/b:NoSchedule"]}),
+                 ("taint 'gpu/:NoSchedule'", {"taints": ["gpu/:NoSchedule"]})]
+        for message, over in cases:
+            with self.subTest(over=over), self.assertRaisesRegex(FleetError, message):
+                parse(self.pool(**over))
+
+    def test_labels_and_taints_kubernetes_accepts_still_load(self):
+        pool = parse(self.pool(name="h" * 59, labels={"gsb.io/tier": "training", "spot": True, "rack": 7, "empty": "", "none": None},
+                               taints=["nvidia.com/gpu=present:NoSchedule", "dedicated:NoExecute", "a=:PreferNoSchedule"])).pools[0]
+        # `spot: true` is the text true in the file; it became the label value "True", and an empty one "None"
+        self.assertEqual(pool.labels, {"gsb.io/tier": "training", "spot": "true", "rack": "7", "empty": "", "none": ""})
+        self.assertEqual(len(pool.taints), 3)
+
     def test_a_pool_cannot_relabel_its_gpus(self):
         # kwok writes the pool's labels last, so this one would have put L40S labels on nodes the model treats as H100.
         with self.assertRaisesRegex(FleetError, "nvidia.com/gpu.product"):
