@@ -342,8 +342,11 @@ def _cmd_cluster(args: argparse.Namespace) -> int:
         fleet, jobs = load_fleet(args.fleet), load_trace(args.trace)
         check_fits(jobs, fleet.max_gpus_per_node, fleet.max_gpus_by_model)
         shares = equal_quotas([j.team for j in jobs]) if args.quotas == "equal" else {}
-        kube = Kubectl(context=args.context)
-        require_kind(kube.current_context(), args.allow_any_context)
+        context = Kubectl(context=args.context).current_context()
+        require_kind(context, args.allow_any_context)
+        # Every later call names the context that was checked. Left to kubectl's current one, a context switched in
+        # another terminal during the run would send the rest of the Jobs to a cluster nobody checked.
+        kube = Kubectl(context=context)
         doc = run_cluster(kube, fleet, jobs, args.stack, shares, args.speedup,
                           timeout_s=args.timeout, trace_name=Path(args.trace).name,
                           log=lambda m: print(f"gsb: {m}", file=sys.stderr))

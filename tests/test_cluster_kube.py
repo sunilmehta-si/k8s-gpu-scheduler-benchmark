@@ -73,6 +73,18 @@ class KindOnlyTests(unittest.TestCase):
                 self.run_cli(d, *extra)
                 self.assertIn("apply -f -", log.read_text())
 
+    def test_a_context_switched_during_the_run_does_not_move_the_run(self):
+        # A run lasts up to half an hour. Without --context every kubectl call used whatever context was current at that
+        # moment, so `kubectl config use-context prod` in another terminal sent the remaining Jobs to prod.
+        with tempfile.TemporaryDirectory() as d:
+            log = self.fake_kubectl(d, "kind-gsb")
+            self.run_cli(d)
+            first, *rest = log.read_text().splitlines()
+            self.assertEqual(first, "config current-context")
+            self.assertTrue(rest)
+            for call in rest:
+                self.assertTrue(call.startswith("--context kind-gsb "), call)
+
     def test_require_kind(self):
         require_kind("kind-gsb")
         require_kind("prod", allow_any=True)
