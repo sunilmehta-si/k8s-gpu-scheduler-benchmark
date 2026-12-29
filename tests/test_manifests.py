@@ -97,6 +97,16 @@ class TraceNameTests(unittest.TestCase):
                 self.assertEqual(docs[-1]["metadata"]["name"], job.id)
         self.assertEqual(len(manifests.render("default-binpack", FLEET, [self.job(id="Bad_Id")], {}, part="scheduler")), 6)
 
+    def test_a_priority_no_priority_class_can_hold_is_refused(self):
+        # A PriorityClass of a user is at most 1,000,000,000; above it are the system's own. The API server refused the
+        # setup after the fake nodes existed, and the run retried it for a minute as if a webhook were still starting.
+        for priority in (1_000_000_001, -2_147_483_649):
+            with self.subTest(priority=priority), self.assertRaisesRegex(ValueError, f"priorit.*{priority}"):
+                manifests.render("default", FLEET, [self.job(priority=priority)], {}, part="setup")
+        for priority in (1_000_000_000, 0, -5, -2_147_483_648):
+            docs = manifests.render("default", FLEET, [self.job(priority=priority)], {}, part="setup")
+            self.assertEqual([d["value"] for d in docs if d["kind"] == "PriorityClass"], [priority])
+
     def test_the_message_counts_and_names_what_is_wrong(self):
         jobs = [self.job(id=f"Job_{i}", team="Team A") for i in range(5)]
         with self.assertRaises(ValueError) as caught:

@@ -18,6 +18,7 @@ _DNS_LABEL = r"[a-z0-9]([-a-z0-9]*[a-z0-9])?"
 TEAM_NAME = re.compile(_DNS_LABEL)                              # the namespace gsb-<team> is a DNS label
 JOB_NAME = re.compile(rf"{_DNS_LABEL}(\.{_DNS_LABEL})*")         # a Job's name is a DNS subdomain
 NAME_MAX = 63       # of a namespace, and of a Job's name: it becomes the job-name label of the Job's pods
+PRIORITY_MIN, PRIORITY_MAX = -2 ** 31, 10 ** 9      # an int32, with the values above a billion kept for the system
 
 
 def _examples(names: set[str]) -> str:
@@ -25,12 +26,13 @@ def _examples(names: set[str]) -> str:
 
 
 def check_names(jobs: list[Job]) -> None:
-    """A trace's job ids, teams and GPU models are free text to the simulator. On a cluster they become object names,
-    namespaces and label values, and what the API server would refuse is refused here, before anything is applied: a
+    """A trace's job ids, teams and GPU models are free text to the simulator, and its priorities any integer. On a cluster
+    they become object names, namespaces, label values and PriorityClasses, and what the API server would refuse is refused here, before anything is applied: a
     namespace it refuses stops a run after the fake nodes exist, a Job it refuses stops it in the middle of the replay."""
     ids = {j.id for j in jobs if len(j.id) > NAME_MAX or not JOB_NAME.fullmatch(j.id)}
     teams = {j.team for j in jobs if len(namespace(j.team)) > NAME_MAX or not TEAM_NAME.fullmatch(j.team)}
     models = {j.gpu_model for j in jobs if not LABEL_VALUE.fullmatch(j.gpu_model)}
+    priorities = sorted({j.priority for j in jobs if not PRIORITY_MIN <= j.priority <= PRIORITY_MAX})
     problems = []
     if ids:
         problems.append(f"{len(ids)} job id(s) are not Kubernetes object names (lowercase letters, digits, '-' and '.', "
@@ -42,6 +44,9 @@ def check_names(jobs: list[Job]) -> None:
     if models:
         problems.append(f"{len(models)} gpu_model value(s) are not node label values (letters, digits, '-', '_' and '.', "
                         f"starting and ending with a letter or digit, at most 63 characters), e.g. {_examples(models)}")
+    if priorities:
+        problems.append(f"{len(priorities)} priority value(s) are outside what a PriorityClass holds ({PRIORITY_MIN} to "
+                        f"{PRIORITY_MAX}), e.g. {', '.join(map(str, priorities[:3]))}")
     if problems:
         raise ValueError("this trace cannot run on a cluster: " + "; ".join(problems) + ".")
 
