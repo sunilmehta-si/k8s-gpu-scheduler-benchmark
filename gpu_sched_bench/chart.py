@@ -32,7 +32,8 @@ def _get(data: dict, path: tuple):
 
 def svg(results: dict, title: str = "") -> str:
     stacks = list(results["stacks"])
-    label_w, bar_w, row_h, panel_gap, width = 90, 330, 24, 26, 560
+    label_w = max(90, 8 + 7 * max(map(len, stacks), default=0))      # names end 8 px before the bars; 12 px letters
+    bar_w, row_h, panel_gap, width = 330, 24, 26, 470 + label_w
     height = 34 + len(PANELS) * (28 + len(stacks) * row_h + panel_gap)
     fleet, trace = results["fleet"], results["trace"]
     heading = title or f"{fleet['name']}: {trace['jobs']} jobs on {fleet['gpus']} GPUs ({results.get('mode', '')})"

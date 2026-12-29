@@ -41,6 +41,23 @@ class ChartTests(unittest.TestCase):
         done = json.loads((ROOT / "results/mixed-256.json").read_text())
         self.assertNotIn("Not ranked", ET.fromstring(svg(done)).find(f"{ns}desc").text)
 
+    def test_a_long_stack_name_has_room_left_of_its_bar(self):
+        # The names end at a fixed 82 px: "volcano-binpack" and the steps of gsb ablate began left of the picture and lost
+        # their first letters ("GPU spread only" read "PU spread only").
+        data = json.loads((ROOT / "results/lab-32.json").read_text())
+        plain = svg(data)
+        stack = data["stacks"]["kai"]
+        data["stacks"] = {"kai": stack, "volcano-binpack": stack, "3 + gang, binpack": stack}
+        root = ET.fromstring(svg(data))
+        ns = "{http://www.w3.org/2000/svg}"
+        for label in (t for t in root.findall(f"{ns}text") if t.get("text-anchor") == "end"):
+            with self.subTest(label=label.text):                          # 12 px letters are about 6.5 px wide
+                self.assertGreaterEqual(float(label.get("x")), 6.5 * len(label.text))
+        widest = max(float(b.get("x")) + float(b.get("width")) for b in root.findall(f"{ns}rect"))
+        self.assertGreaterEqual(float(root.get("width")) - widest, 560 - 90 - 330)         # room for the value, as before
+        self.assertEqual(plain, (ROOT / "results/lab-32.svg").read_text().replace(
+            "32-GPU lab, 26 jobs (reference simulation)", "lab-32: 26 jobs on 32 GPUs (simulation)"))
+
     def test_cli(self):
         import tempfile
 
