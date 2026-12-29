@@ -92,7 +92,7 @@ def collect(root: Path) -> tuple[list[dict], list[str]]:
     rows, skipped = [], []
     for path in sorted(root.glob("*/**/cluster-*.json")):
         run = run_label(root, path)
-        data = loads(path.read_text(), str(path))
+        data = loads(path.read_text(encoding="utf-8"), str(path))
         check = data.get("runtime_check")
         if not (isinstance(check, dict) and check.get("ok")):
             skipped.append(f"{path}: it failed its runtime check")

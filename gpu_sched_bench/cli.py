@@ -51,7 +51,7 @@ def _write(path: str, text: str) -> None:
     """Write an output file. The commands wrote theirs bare, so a directory that is not there ended in a traceback, for
     gsb cluster run after the whole run."""
     try:
-        Path(path).write_text(text)
+        Path(path).write_text(text, encoding="utf-8")
     except OSError as exc:
         raise OutputError(f"cannot write {path}: {exc.strerror or exc}") from exc
 
@@ -222,7 +222,7 @@ def _read_results(path: str) -> dict:
     """A results file is one JSON object. `gsb versions --json` writes a list, and a number or null is JSON too:
     none of them is a results file, and reading one as if it were ended in a traceback."""
     from .results import loads
-    return loads(Path(path).read_text(), path)
+    return loads(Path(path).read_text(encoding="utf-8"), path)
 
 
 def _cmd_chart(args: argparse.Namespace) -> int:
