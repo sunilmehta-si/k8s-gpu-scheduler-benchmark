@@ -41,6 +41,22 @@ class TraceTests(unittest.TestCase):
             check_fits(jobs, 8)
 
 
+class LineTests(unittest.TestCase):
+    def test_only_a_line_break_ends_a_job(self):
+        # JSON allows U+2028, U+2029 and U+0085 inside a string, and JavaScript's JSON.stringify writes them as they are.
+        # str.splitlines breaks a line at each: such a trace was "line 1: not valid JSON (Unterminated string)".
+        import tempfile
+        from pathlib import Path
+
+        from gpu_sched_bench.trace import load
+        for char in ("\u2028", "\u2029", "\x85"):
+            text = json.dumps({**json.loads(line(id="a")), "model": f"chat{char}api"}, ensure_ascii=False)
+            with self.subTest(char=ascii(char)), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "t.jsonl"
+                path.write_bytes((text + "\r\n" + line(id="b") + "\r\n").encode("utf-8"))
+                self.assertEqual([(j.id, j.model) for j in load(path)], [("a", f"chat{char}api"), ("b", "")])
+
+
 class NonFiniteTimesTests(unittest.TestCase):
     def test_nan_and_infinity_are_not_times(self):
         # Python's json reads these literals; a NaN arrival would make the sort by arrival meaningless.
