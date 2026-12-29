@@ -69,6 +69,11 @@ class PoolFieldTests(unittest.TestCase):
                 self.assertEqual(parse(self.pool(gpu_model=model)).pools[0].gpu_model, read)
         self.assertEqual(parse(self.pool()).pools[0].gpu_model, "NVIDIA-H100-80GB-HBM3")          # the default
 
+    def test_a_key_that_is_not_text_is_an_unknown_key_not_a_traceback(self):
+        # YAML reads `2:` as a number and `on:` as true; joining them into the message raised a TypeError.
+        with self.assertRaisesRegex(FleetError, r"unknown key\(s\) 2, True, gpu"):
+            parse({"pools": [{**self.pool()["pools"][0], "gpu": 1, 2: "x", True: "y"}]})
+
     def test_a_pool_cannot_relabel_its_gpus(self):
         # kwok writes the pool's labels last, so this one would have put L40S labels on nodes the model treats as H100.
         with self.assertRaisesRegex(FleetError, "nvidia.com/gpu.product"):

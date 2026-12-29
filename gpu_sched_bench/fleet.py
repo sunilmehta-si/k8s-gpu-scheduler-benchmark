@@ -83,7 +83,7 @@ def _pool(raw: dict, where: str) -> Pool:
     unknown = set(raw) - {"name", "count", "gpus_per_node", "gpu_model", "price_per_gpu_hour", "cpu", "memory_gib",
                           "labels", "taints"}
     if unknown:
-        raise FleetError(f"{where}: unknown key(s) {', '.join(sorted(unknown))}.")
+        raise FleetError(f"{where}: unknown key(s) {', '.join(sorted(map(str, unknown)))}.")
     name = str(raw.get("name", ""))
     if not NAME.match(name):
         raise FleetError(f"{where}: name '{name}' must be a DNS label (lowercase letters, digits and '-').")
