@@ -1,7 +1,7 @@
 """Put the reference model next to a cluster run of the same stack, fleet and trace."""
 from __future__ import annotations
 
-from .report import ROWS, _get
+from .report import ROWS, _get, finished
 
 COMPARED = ["Makespan (h)", "GPU utilisation", "Useful utilisation", "Queue wait p95 (min)", "Stranded GPU-hours",
             "Idle GPUs too small for waiting work", "Cost per useful GPU-hour"]
@@ -49,6 +49,12 @@ def compare(model: dict, cluster: dict) -> str:
     if check and not check.get("ok"):
         lines += [f"> **Warning:** the cluster run failed its runtime check ({check.get('reason')}). Its numbers are not "
                   "comparable.", ""]
+    for s in stacks:
+        for doc, where in ((cluster, "on the cluster"), (model, "in the model")):
+            m = doc["stacks"][s]
+            if not finished(m):
+                lines += [f"> **Warning:** {s} finished {m['jobs_finished']} of {m['jobs']} jobs {where}. That run stopped "
+                          "early: its time, cost and utilisation are those of the part it ran.", ""]
     lines += ["| Metric | " + " | ".join(f"{s} model | {s} cluster | difference" for s in stacks) + " |",
               "|---|" + "---|---|---|" * len(stacks)]
     rows = {label: (path, fmt) for label, path, _, fmt in ROWS}
