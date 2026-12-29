@@ -10,7 +10,7 @@ CLUSTER="${CLUSTER:-gsb}"
 cd "$(dirname "$0")/.."
 
 if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
-  kind create cluster --name "$CLUSTER" --config cluster/kind.yaml --wait 120s
+  kind create cluster --name "$CLUSTER" --image "$KIND_NODE_IMAGE" --config cluster/kind.yaml --wait 120s
 fi
 kubectl config use-context "kind-$CLUSTER" >/dev/null
 

@@ -67,6 +67,22 @@
   results instead of losing them. A time or price too large for a float is refused.
 - docs/methodology.md said makespan runs from the first arrival. The model and the cluster runs count, and bill,
   from second 0.
+- `gsb cluster run` passes the context it checked to every kubectl call. Without `--context`, switching kubectl to
+  another cluster during a run sent it the remaining Jobs.
+- `gsb cluster run` stops when another fleet's fake nodes, or an earlier run's pending pods, are still in the
+  cluster, before it submits a Job.
+- Benchmark pods tolerate the taints a fleet file gives its pools; on a cluster nothing ran on a tainted pool.
+  `scripts/cluster-up.sh` uses the pinned node image.
+- Simulator: a service with one replica still waiting gives borrowed GPUs back when their owner needs them, and the
+  stranded cost includes the GPUs a gang held before it was evicted.
+- `gsb sweep` counts a stack named twice once, refuses an empty `--stacks` or `--rates`, and refuses a seed on which
+  no job arrives; it counted as a run at $0.00 that every stack won.
+- `gsb trace generate` writes no gang the fleet's nodes cannot hold at once, which deadlocked every stack.
+- `gsb repeats` leaves out a run that did not finish its jobs, and `gsb compare` warns of one.
+- Refused when the file is read, not halfway through a cluster run: pool names, labels, taints and priorities that
+  Kubernetes does not take. A label `spot: true` stays `true`; it became `True`.
+- Reports, charts and results are UTF-8 whatever the locale. A trace may hold U+2028 inside a string. `gsb chart`
+  leaves room for long stack names.
 
 ### Added
 - The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`

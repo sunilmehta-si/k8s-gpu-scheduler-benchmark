@@ -47,6 +47,7 @@ class JobRecord:
     remaining: list[float] = field(default_factory=list)           # work left per replica, in seconds
     billed_before: float = 0.0                                     # GPU cost of allocations ended by preemption
     wasted_cost: float = 0.0                                       # the part of that cost whose work was lost
+    stranded_cost: float = 0.0                                     # the part spent waiting for the rest of the gang
     epoch: int = 0                                                 # bumped on preemption; stale finishes are ignored
     preemptions: int = 0
 
@@ -223,6 +224,8 @@ class Simulator:
             self.by_name[node].pods -= 1
             self.usage[rec.job.team] -= gpus
             rec.billed_before += (self.now - rec.placed_at[i]) * gpus * price
+            began = self.now if rec.replica_start[i] is None else rec.replica_start[i]
+            rec.stranded_cost += (began - rec.placed_at[i]) * gpus * price
             if rec.replica_start[i] is None:
                 continue                               # it was only held (stranded)
             elapsed = self.now - rec.replica_start[i]
@@ -250,6 +253,11 @@ class Simulator:
         in the record, but its GPUs went back when it ended, so evicting the job frees nothing for it."""
         return [node for node, end in zip(rec.nodes, rec.replica_end) if node is not None and end is None]
 
+    @staticmethod
+    def _eviction_order(rec: JobRecord) -> tuple:
+        """Victims go lowest priority first, then the most recently placed."""
+        return rec.job.priority, -max((t for t in rec.placed_at if t is not None), default=0), rec.job.id
+
     def _reclaim_for(self, rec: JobRecord, fits) -> bool:
         """Evict borrowers (lowest priority, most recently started first) until `rec` is admissible and fits.
         Only jobs of teams above their nominal quota are victims, and only while their team stays above it.
@@ -262,9 +270,11 @@ class Simulator:
         outstanding = sum(1 for n in rec.nodes if n is None) * rec.job.gpus_per_replica
         if not self._may_evict or self.usage.get(team, 0) + outstanding > self.nominal.get(team, 0):
             return False                               # reclaim only restores a team's own quota
-        candidates = [r for r in self.records.values()
-                      if self._held(r) and r.job.id not in self.pending and r.job.team != team]
-        candidates.sort(key=lambda r: (r.job.priority, -(r.start or 0), r.job.id))
+        # A job of independent replicas runs, on borrowed GPUs too, while some of its replicas still wait for a node. Only
+        # a job placed in full is safe while it is in the queue: this same pass placed it, and it leaves as the pass ends.
+        candidates = [r for r in self.records.values() if self._held(r) and r.job.team != team
+                      and (r.job.id not in self.pending or r.placed < r.job.replicas)]
+        candidates.sort(key=self._eviction_order)
         free = {n.name: n.free for n in self.nodes}
         usage = dict(self.usage)
         victims = []
@@ -291,7 +301,7 @@ class Simulator:
         candidates = [r for r in self.records.values()
                       if r is not rec and self._held(r) and r.job.priority < rec.job.priority
                       and (scope == "global" or r.job.team == rec.job.team)]
-        candidates.sort(key=lambda r: (r.job.priority, -max((t for t in r.placed_at if t is not None), default=0), r.job.id))
+        candidates.sort(key=self._eviction_order)
         free = {n.name: n.free for n in self.nodes}
         usage = dict(self.usage)
         victims = []

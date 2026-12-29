@@ -11,7 +11,7 @@ POOL_LABEL = "gsb.io/pool"
 KWOK_TAINT = {"key": "kwok.x-k8s.io/node", "value": "fake", "effect": "NoSchedule"}
 
 
-def _taint(spec: str) -> dict:
+def parse_taint(spec: str) -> dict:
     keyval, effect = spec.rsplit(":", 1)
     key, _, value = keyval.partition("=")
     return {"key": key, "value": value, "effect": effect} if value else {"key": key, "effect": effect}
@@ -33,7 +33,7 @@ def node_manifests(fleet: Fleet) -> list[dict]:
                            POOL_LABEL: node.pool, "nvidia.com/gpu.product": node.gpu_model,
                            "nvidia.com/gpu.count": str(node.gpus), **pool.labels},
             },
-            "spec": {"taints": [KWOK_TAINT, *(_taint(t) for t in pool.taints)]},
+            "spec": {"taints": [KWOK_TAINT, *(parse_taint(t) for t in pool.taints)]},
             "status": {"allocatable": dict(resources), "capacity": dict(resources),
                        "nodeInfo": {"architecture": "amd64", "operatingSystem": "linux", "kubeletVersion": "fake"},
                        "phase": "Running"},

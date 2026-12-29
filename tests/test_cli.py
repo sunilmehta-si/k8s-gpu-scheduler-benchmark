@@ -95,6 +95,30 @@ class CliTests(unittest.TestCase):
             with self.subTest(spec=(spec.jobs_per_hour, spec.hours)), self.assertRaises(ValueError):
                 generate(spec)
 
+    def test_files_are_utf_8_whatever_the_locale(self):
+        import os
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        # A sweep report holds "±" and "–", and an SVG with no encoding line is UTF-8 by definition. Written in the
+        # locale's encoding, they were mojibake on Windows, and a traceback in a Latin-1 locale, which has no "–".
+        # Python reports every open() that leaves the encoding to the locale when asked to.
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / "runs/1/cluster-kai"
+            runs.mkdir(parents=True)
+            (runs / "cluster-kai.json").write_text(Path("results/cluster/cluster-kai.json").read_text())
+            for argv in (["report", "results/sweep-mixed-256.json", "-o", f"{tmp}/r.md"],
+                         ["chart", "results/lab-32.json", "--title", "32 GPUs – été", "-o", f"{tmp}/c.svg"],
+                         ["repeats", f"{tmp}/runs", "-o", f"{tmp}/r.json"]):
+                proc = subprocess.run([sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning",
+                                       "-m", "gpu_sched_bench", *argv],
+                                      capture_output=True, text=True, env={**os.environ, "PYTHONUTF8": "0"})
+                with self.subTest(command=argv[0]):
+                    self.assertEqual(proc.returncode, 0, proc.stderr[-300:])
+            self.assertIn("±", (Path(tmp) / "r.md").read_bytes().decode("utf-8"))
+            self.assertIn("32 GPUs – été", (Path(tmp) / "c.svg").read_bytes().decode("utf-8"))
+
 
 class OutputFileTests(unittest.TestCase):
     """Every command that writes a file wrote it with no error handling: a directory that is not there, or one that may

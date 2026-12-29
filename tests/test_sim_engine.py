@@ -234,6 +234,16 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(r.preempted_gpu_s, 8 * 399)
         self.assertEqual(a2.end, 4100 + 7200 - 3600)           # restarted when b1 finished, with 3600 s left
 
+    def test_a_borrower_with_a_replica_still_waiting_gives_the_quota_back(self):
+        # svc runs two of its three replicas, one of them on team b's half of the fleet, and its third waits for ever
+        # for a node. That kept it off the list of victims, so b1 waited for svc to end, at 7200.
+        jobs = [job("svc", team="a", kind="inference", replicas=3, duration=7200), job("b1", team="b", arrival=10)]
+        r = simulate(FLEET, jobs, self.POLICY)
+        self.assertEqual(r.records["b1"].start, 10)
+        self.assertEqual(r.records["svc"].preemptions, 1)
+        during_b1 = [free for t, _, free, _ in r.samples if t == 10]
+        self.assertEqual(during_b1, [[0, 0]])                   # team a keeps running a replica in its own half
+
     def test_inference_resumes_without_loss(self):
         jobs = [job("a1", team="a", duration=7200), job("svc", team="a", kind="inference", duration=7200, arrival=1),
                 job("b1", team="b", arrival=4000, duration=100)]

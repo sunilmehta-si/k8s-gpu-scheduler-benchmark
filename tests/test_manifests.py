@@ -97,6 +97,16 @@ class TraceNameTests(unittest.TestCase):
                 self.assertEqual(docs[-1]["metadata"]["name"], job.id)
         self.assertEqual(len(manifests.render("default-binpack", FLEET, [self.job(id="Bad_Id")], {}, part="scheduler")), 6)
 
+    def test_a_priority_no_priority_class_can_hold_is_refused(self):
+        # A PriorityClass of a user is at most 1,000,000,000; above it are the system's own. The API server refused the
+        # setup after the fake nodes existed, and the run retried it for a minute as if a webhook were still starting.
+        for priority in (1_000_000_001, -2_147_483_649):
+            with self.subTest(priority=priority), self.assertRaisesRegex(ValueError, f"priorit.*{priority}"):
+                manifests.render("default", FLEET, [self.job(priority=priority)], {}, part="setup")
+        for priority in (1_000_000_000, 0, -5, -2_147_483_648):
+            docs = manifests.render("default", FLEET, [self.job(priority=priority)], {}, part="setup")
+            self.assertEqual([d["value"] for d in docs if d["kind"] == "PriorityClass"], [priority])
+
     def test_the_message_counts_and_names_what_is_wrong(self):
         jobs = [self.job(id=f"Job_{i}", team="Team A") for i in range(5)]
         with self.assertRaises(ValueError) as caught:
@@ -130,6 +140,27 @@ class TraceNameTests(unittest.TestCase):
             self.assertIn("gsb: this trace cannot run on a cluster: 1 job id(s)", err.getvalue())
             with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):       # the simulator takes any text
                 self.assertEqual(main(["simulate", "--fleet", str(ROOT / "fleets/lab-32.yaml"), "--trace", str(trace)]), 0)
+
+
+class TaintedPoolTests(unittest.TestCase):
+    """The simulator schedules on every pool of the fleet, tainted or not. The kwok nodes carry the pool's taints, and the
+    pods tolerated only kwok's own: on a cluster no pod could ever land there and the run waited out its timeout."""
+
+    TAINTED = parse({"name": "t", "pools": [
+        {"name": "h", "count": 1, "gpus_per_node": 8, "taints": ["nvidia.com/gpu=present:NoSchedule", "team=ml:NoExecute"]},
+        {"name": "l", "count": 1, "gpus_per_node": 8, "taints": ["nvidia.com/gpu=present:NoSchedule"]}]})
+
+    def test_every_stacks_pods_tolerate_the_taints_of_the_fleets_nodes(self):
+        from gpu_sched_bench import kwok
+        taints = {(t["key"], t["effect"]) for n in kwok.node_manifests(self.TAINTED) for t in n["spec"]["taints"]}
+        self.assertEqual(len(taints), 3)
+        for stack in manifests.STACKS:
+            for doc in manifests.render(stack, self.TAINTED, JOBS, {"research": 0.5, "product": 0.5}, part="jobs"):
+                spec = doc["spec"]["tasks"][0]["template"] if "tasks" in doc["spec"] else doc["spec"]["template"]
+                tolerations = spec["spec"]["tolerations"]
+                with self.subTest(stack=stack, job=doc["metadata"]["name"]):
+                    self.assertEqual({(t["key"], t["effect"]) for t in tolerations if t["operator"] == "Exists"}, taints)
+                    self.assertEqual(len(tolerations), 3)                    # each once
 
 
 class KueueManifestTests(unittest.TestCase):

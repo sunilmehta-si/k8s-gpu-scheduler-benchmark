@@ -103,6 +103,23 @@ class CostTests(unittest.TestCase):
         # a2 ran 1700 s and had not reached its first 30-minute checkpoint, so all of it was lost
         self.assertEqual(c["preempted_work"], round(8 * 1700 / 3600 * 3.6, 2))
 
+    def test_gpus_held_before_an_eviction_are_in_the_stranded_cost_too(self):
+        # One pod of the gang holds a node from second 0 while the other waits for the blocker, and at 1000 urgent takes
+        # that node. The 8 GPUs stood idle for 1000 s: the stranded hours counted them, and the stranded cost, which
+        # looked only at the placement the gang ended with, did not.
+        jobs = [Job("blocker", 0, "a", "training", 1, 8, 1800, 5, False), Job("g", 0, "a", "training", 2, 8, 600, 0, True),
+                Job("urgent", 1000, "a", "inference", 1, 8, 5000, 10, False)]
+        r = simulate(self.PRICED, jobs, Policy("default", priority_preemption="global"))
+        self.assertEqual(r.records["g"].preemptions, 1)
+        self.assertGreaterEqual(r.stranded_gpu_s, 8 * 1000)
+        c = metrics.cost(r)
+        self.assertEqual(c["stranded"], round(r.stranded_gpu_s / 3600 * 3.6, 2))          # every GPU costs $3.60 an hour
+        # Evicted again once it runs, it lost the time it had been held for as well as the work since its checkpoint.
+        jobs = [Job("blocker", 0, "a", "training", 1, 8, 100, 5, False), Job("g", 0, "a", "training", 2, 8, 600, 0, True),
+                Job("urgent", 300, "a", "inference", 1, 8, 50, 10, False)]
+        r = simulate(self.PRICED, jobs, Policy("default", priority_preemption="global"))
+        self.assertEqual(metrics.cost(r)["stranded"], round(r.stranded_gpu_s / 3600 * 3.6, 2))
+
 
 class MakespanDefinitionTests(unittest.TestCase):
     """The methodology said makespan runs from the first arrival. The model and the cluster runs both count from second

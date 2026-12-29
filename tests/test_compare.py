@@ -49,6 +49,17 @@ class CompareTests(unittest.TestCase):
     def test_failed_runtime_check_is_called_out(self):
         self.assertIn("Warning", compare(MODEL, cluster_from(MODEL, ok=False)))
 
+    def test_a_cluster_run_cut_off_before_its_jobs_finished_is_called_out(self):
+        # Its runtime check passes on the pods that ran, and the table then read "-60%" makespan as the scheduler's.
+        cut = cluster_from(MODEL, makespan_factor=0.4)
+        cut["stacks"]["kai"]["jobs_finished"] = 9
+        md = compare(MODEL, cut)
+        self.assertIn("-60%", md)
+        self.assertIn("> **Warning:** kai finished 9 of 12 jobs on the cluster.", md)
+        stuck = copy.deepcopy(MODEL)
+        stuck["stacks"]["kai"]["jobs_finished"] = 11
+        self.assertIn("> **Warning:** kai finished 11 of 12 jobs in the model.", compare(stuck, cluster_from(MODEL)))
+
     def test_mismatched_inputs_are_refused(self):
         other = cluster_from(MODEL)
         other["trace"] = {**other["trace"], "name": "other.jsonl"}

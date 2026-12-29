@@ -118,6 +118,37 @@ class ScriptTests(unittest.TestCase):
                              env={"PATH": "/usr/bin:/bin", "KAI_VERSION": "9.9.9"})
         self.assertEqual(out.stdout.split()[0], "9.9.9")
 
+    def cluster_up(self, existing="", **env):
+        """Run cluster-up.sh with stand-ins for kind, kubectl and curl; returns the result and the calls it made."""
+        import hashlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "calls"
+            for tool, body in (("kind", f'[ "$1" = get ] && printf "{existing}"'), ("kubectl", ":"),
+                               ("curl", 'while [ $# -gt 0 ]; do [ "$1" = -o ] && printf "kind: List\\n" > "$2"; shift; done')):
+                fake = Path(d) / tool
+                fake.write_text(f"#!/bin/sh\necho \"{tool} $*\" >> {log}\n{body}\nexit 0\n")
+                fake.chmod(0o755)
+            sha = hashlib.sha256(b"kind: List\n").hexdigest()
+            out = subprocess.run(["bash", "scripts/cluster-up.sh"], cwd=ROOT, capture_output=True, text=True,
+                                 env={"PATH": f"{d}:/usr/bin:/bin", "KWOK_MANIFEST_SHA256": sha, **env})
+            return out, log.read_text().splitlines()
+
+    def test_cluster_up_creates_the_cluster_from_the_pinned_node_image(self):
+        # Without --image, kind picks the image it was built with: the Kubernetes version came from whichever kind the
+        # machine had, and the KIND_NODE_IMAGE pin, or an override of it, did nothing.
+        pinned = next(line.split("=", 1)[1] for line in (ROOT / "cluster/versions.env").read_text().splitlines()
+                      if line.startswith("KIND_NODE_IMAGE="))
+        for env, image in (({}, pinned), ({"KIND_NODE_IMAGE": "kindest/node:v9.9.9"}, "kindest/node:v9.9.9")):
+            with self.subTest(image=image):
+                out, calls = self.cluster_up(**env)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                (create,) = [c for c in calls if c.startswith("kind create cluster")]
+                self.assertIn(f"--image {image}", create)
+        out, calls = self.cluster_up(existing="gsb\\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertFalse([c for c in calls if "create" in c])                    # an existing cluster is reused as it is
+
 
 class KindContextTests(unittest.TestCase):
     """The install scripts change the whole cluster; they must refuse one that is not kind."""

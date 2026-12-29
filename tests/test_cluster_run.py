@@ -95,8 +95,19 @@ class EarlierRunTests(unittest.TestCase):
         clock = Clock(ts("2026-10-15T00:10:00Z"))
         with self.assertRaisesRegex(KubeError, "2 benchmark pod\\(s\\) from an earlier run.*a-0, b-0.*fresh cluster"):
             run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
-        kinds = {d["kind"] for chunk in kube.applied for d in yaml.safe_load_all(chunk) if d}
-        self.assertEqual(kinds, {"Node"})                                    # no queues and no Jobs
+        self.assertEqual(kube.applied, [])                                   # no fake nodes, no queues and no Jobs
+
+    def test_a_pod_that_never_got_a_node_is_from_an_earlier_run_too(self):
+        # A run whose scheduler was not installed leaves its pods pending, with no scheduled time. Once the scheduler was
+        # there, the next run's fake nodes let them all start at once, ahead of their arrival times, and it read them as
+        # its own.
+        from gpu_sched_bench.cluster.kube import KubeError
+        pending = {"metadata": {"name": "b-0", "labels": {"gsb.io/job": "b"}}, "spec": {}, "status": {"phase": "Pending"}}
+        kube = FakeKubectl({"pods": {"items": [pending]}})
+        clock = Clock(0.0)
+        with self.assertRaisesRegex(KubeError, "1 benchmark pod\\(s\\) from an earlier run.*b-0"):
+            run_cluster(kube, FLEET, JOBS, "kai", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+        self.assertEqual(kube.applied, [])                                   # the nodes they wait for do not appear
 
     def test_pods_bound_as_the_run_starts_are_its_own(self):
         # Whole-second pod times can read up to a second before the clock that submitted them.
@@ -154,6 +165,36 @@ class NodesReadyTests(unittest.TestCase):
         with self.assertRaisesRegex(KubeError, "1 kwok node\\(s\\) not ready after 120s: n-001"):
             wait_for_nodes(kube, FLEET, clock, clock.sleep)
         self.assertGreaterEqual(clock.t, 120)
+
+
+class OtherFleetNodesTests(unittest.TestCase):
+    """docs/cluster-runs.md allows a second run on the same cluster once the gsb-* namespaces are gone. The fake nodes of
+    the first run stay, and every pod's nodeSelector (type: kwok) matches them: after a run on a larger fleet the pods
+    went to nodes this fleet does not have, and the cost metrics ended the run with a KeyError."""
+
+    def run_on(self, *fleets):
+        from gpu_sched_bench import kwok
+        items = [{**n, "status": {**n["status"], "conditions": [{"type": "Ready", "status": "True"}]}}
+                 for f in fleets for n in kwok.node_manifests(f)]
+        kube = FakeKubectl({"nodes": {"items": items}})
+        clock = Clock(0.0)
+        run_cluster(kube, FLEET, JOBS, "default", {}, speedup=60, timeout_s=0, clock=clock, sleep=clock.sleep)
+
+    def test_fake_nodes_of_another_fleet_stop_the_run(self):
+        from gpu_sched_bench.cluster.kube import KubeError
+        larger = parse({"name": "x", "pools": [{"name": "n", "count": 4, "gpus_per_node": 8}]})
+        with self.assertRaisesRegex(KubeError, r"2 fake GPU node\(s\) .* n-002, n-003.*kubectl delete node -l type=kwok"):
+            self.run_on(larger)
+
+    def test_a_node_of_the_same_name_that_kept_its_old_gpus_stops_the_run(self):
+        from gpu_sched_bench.cluster.kube import KubeError
+        # kubectl apply does not change the status of a Node that exists, and its GPUs are in the status.
+        smaller = parse({"name": "x", "pools": [{"name": "n", "count": 2, "gpus_per_node": 4}]})
+        with self.assertRaisesRegex(KubeError, r"2 fake GPU node\(s\) .* n-000, n-001"):
+            self.run_on(smaller)
+
+    def test_the_fleets_own_nodes_may_be_there_already(self):
+        self.run_on(FLEET)
 
 
 class SetupRetryTests(unittest.TestCase):

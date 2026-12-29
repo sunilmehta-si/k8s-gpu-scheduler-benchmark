@@ -49,6 +49,34 @@ class GenerateTests(unittest.TestCase):
                                    "--max-job-share", "0.1"]), 0)
         self.assertLessEqual(max(j.gpus for j in parse(out.getvalue().splitlines())), 3)     # a tenth of 32 GPUs
 
+    def test_every_generated_gang_has_enough_nodes_to_run_on(self):
+        import io
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        from gpu_sched_bench.fleet import parse as parse_fleet
+        from gpu_sched_bench.presets import equal_quotas, preset
+        from gpu_sched_bench.sim import simulate
+        from gpu_sched_bench.sweep import run_sweep
+        from gpu_sched_bench.trace import load as load_trace
+        # One 8-GPU node and eight 4-GPU nodes. Half the fleet is 20 GPUs, so two 8-GPU replicas passed the cap, and no
+        # scheduler can ever run them together: four gangs of this trace deadlocked every stack.
+        text = "name: t\npools:\n- {name: big, count: 1, gpus_per_node: 8}\n- {name: small, count: 8, gpus_per_node: 4}\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet, out = Path(tmp) / "fleet.yaml", Path(tmp) / "trace.jsonl"
+            fleet.write_text(text)
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(main(["trace", "generate", "--fleet", str(fleet), "--rate", "5", "-o", str(out)]), 0)
+            jobs = load_trace(out)
+        self.assertEqual({j.replicas for j in jobs if j.gang and j.gpus_per_replica == 8}, set())
+        self.assertIn(2, {j.replicas for j in jobs if j.gang})                # gangs that fit the small nodes stay gangs
+        import yaml
+        mixed = parse_fleet(yaml.safe_load(text))
+        self.assertEqual(simulate(mixed, jobs, preset("kai", equal_quotas([j.team for j in jobs]))).unfinished, [])
+        self.assertNotIn("unfinished_seeds", run_sweep(mixed, ["kai", "volcano"], [7], rate=5))      # the same trace
+
 
 class PinTrainingTests(unittest.TestCase):
     def test_only_training_is_pinned(self):
