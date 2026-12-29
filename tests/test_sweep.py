@@ -97,6 +97,38 @@ class SweepCliTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(main(["sweep", "--fleet", fleet, "--stacks", "slurm"]), 2)
 
+    def test_a_stack_named_twice_counts_once(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        fleet = str(Path(__file__).resolve().parents[1] / "fleets/lab-32.yaml")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(main(["sweep", "--fleet", fleet, "--seeds", "1-3", "--rate", "4", "--hours", "2",
+                                   "--stacks", "kai,kai"]), 0)
+        self.assertEqual(json.loads(buf.getvalue())["cheapest_wins"], {"kai": 3})      # it won 6 of 3 seeds
+
+    def test_a_list_that_names_nothing_is_refused(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        root = Path(__file__).resolve().parents[1]
+        fleet, trace = str(root / "fleets/lab-32.yaml"), str(root / "traces/lab-32-smoke.jsonl")
+        # `--stacks "$STACK"` with STACK unset, for one: it wrote a results file with no stacks in it and exited 0.
+        for argv, message in ((["simulate", "--fleet", fleet, "--trace", trace, "--stacks", ""], "no stacks given"),
+                              (["sweep", "--fleet", fleet, "--seeds", "1", "--stacks", " , "], "no stacks given"),
+                              (["sweep", "--fleet", fleet, "--seeds", "1", "--rates", ","], "--rates: no rates given"),
+                              (["sweep", "--fleet", fleet, "--seeds", "1", "--rates", ""], "--rates: no rates given")):
+            err = io.StringIO()
+            with self.subTest(argv=argv[-2:]), redirect_stderr(err), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(argv), 2)
+                self.assertIn(message, err.getvalue())
+
 
 class SweepReportTests(unittest.TestCase):
     def test_markdown(self):

@@ -176,6 +176,18 @@ def parse_seeds(text: str) -> list[int]:
     return sorted(set(seeds))
 
 
+def parse_stacks(text: str) -> list[str]:
+    """The stacks a --stacks list names, each once: a stack listed twice won every seed of a sweep twice."""
+    from .presets import ALL_STACKS
+    stacks = list(dict.fromkeys(s.strip() for s in text.split(",") if s.strip()))
+    unknown = [s for s in stacks if s not in ALL_STACKS]
+    if unknown:
+        raise ValueError(f"unknown stack(s) {', '.join(unknown)}; choose from {', '.join(ALL_STACKS)}")
+    if not stacks:
+        raise ValueError(f"no stacks given; choose from {', '.join(ALL_STACKS)}")
+    return stacks
+
+
 def _cmd_versions(args: argparse.Namespace) -> int:
     from datetime import date
 
@@ -266,19 +278,17 @@ def _cmd_sweep(args: argparse.Namespace) -> int:
     import json
 
     from .fleet import FleetError, load as load_fleet
-    from .presets import ALL_STACKS as STACKS
     from .sweep import run_sweep
-    stacks = [s.strip() for s in args.stacks.split(",") if s.strip()]
     try:
-        unknown = [s for s in stacks if s not in STACKS]
-        if unknown:
-            raise ValueError(f"unknown stack(s) {', '.join(unknown)}; choose from {', '.join(STACKS)}")
-        if args.rates:
+        stacks = parse_stacks(args.stacks)
+        if args.rates is not None:
             from .sweep import load_curve
             try:
                 rates = [positive(r) for r in args.rates.split(",") if r.strip()]
             except argparse.ArgumentTypeError as exc:
                 raise ValueError(f"--rates: {exc}") from None
+            if not rates:
+                raise ValueError("--rates: no rates given")
             doc = load_curve(load_fleet(args.fleet), stacks, parse_seeds(args.seeds), rates, args.hours, args.quotas)
         else:
             doc = run_sweep(load_fleet(args.fleet), stacks, parse_seeds(args.seeds), args.rate, args.hours, args.quotas)
@@ -391,18 +401,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
 def _cmd_simulate(args: argparse.Namespace) -> int:
     from . import results
     from .fleet import FleetError, load as load_fleet
-    from .presets import ALL_STACKS as STACKS
     from .trace import TraceError, check_fits, load as load_trace
-    stacks = [s.strip() for s in args.stacks.split(",") if s.strip()]
-    unknown = [s for s in stacks if s not in STACKS]
-    if unknown:
-        print(f"gsb: unknown stack(s) {', '.join(unknown)}; choose from {', '.join(STACKS)}", file=sys.stderr)
-        return 2
     try:
+        stacks = parse_stacks(args.stacks)
         fleet = load_fleet(args.fleet)
         jobs = load_trace(args.trace)
         check_fits(jobs, fleet.max_gpus_per_node, fleet.max_gpus_by_model)
-    except (FleetError, TraceError, OSError) as exc:
+    except (FleetError, TraceError, OSError, ValueError) as exc:
         print(f"gsb: {exc}", file=sys.stderr)
         return 2
     text = results.dumps(results.run(fleet, jobs, stacks, args.quotas, trace_name=Path(args.trace).name,
