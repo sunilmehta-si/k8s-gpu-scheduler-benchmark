@@ -47,6 +47,7 @@ class JobRecord:
     remaining: list[float] = field(default_factory=list)           # work left per replica, in seconds
     billed_before: float = 0.0                                     # GPU cost of allocations ended by preemption
     wasted_cost: float = 0.0                                       # the part of that cost whose work was lost
+    stranded_cost: float = 0.0                                     # the part spent waiting for the rest of the gang
     epoch: int = 0                                                 # bumped on preemption; stale finishes are ignored
     preemptions: int = 0
 
@@ -223,6 +224,8 @@ class Simulator:
             self.by_name[node].pods -= 1
             self.usage[rec.job.team] -= gpus
             rec.billed_before += (self.now - rec.placed_at[i]) * gpus * price
+            began = self.now if rec.replica_start[i] is None else rec.replica_start[i]
+            rec.stranded_cost += (began - rec.placed_at[i]) * gpus * price
             if rec.replica_start[i] is None:
                 continue                               # it was only held (stranded)
             elapsed = self.now - rec.replica_start[i]
