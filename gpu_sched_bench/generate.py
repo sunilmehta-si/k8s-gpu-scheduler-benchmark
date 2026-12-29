@@ -50,6 +50,7 @@ class TraceSpec:
     pin_training: str = ""         # GPU model that training jobs require (e.g. the H100 pool); empty = any
     pin_gpus_per_node: int = 0     # the largest node of that model, and
     pin_total_gpus: int = 0        # all its GPUs: a pinned job has only those nodes to fit (0 = the fleet's limits)
+    nodes: tuple[tuple[str, int], ...] = ()    # (GPU model, GPUs) of every node, so that a gang fits on them at once
     seed: int = 7
 
 
@@ -89,6 +90,13 @@ def generate(spec: TraceSpec) -> list[Job]:
             replicas //= 2          # a job bigger than the cap could never be placed, so shrink it
         if job_gpus:
             gpus = min(gpus, job_gpus)      # down to one replica and still over the cap: the replica shrinks too
+        if shape.gang and spec.nodes:
+            # A total below the cap is not enough: two 8-GPU replicas are 16 of 40 GPUs, and with one 8-GPU node in the
+            # fleet they can never run together. The job deadlocked every stack.
+            pin = spec.pin_training if kind == "training" else ""
+            slots = sum(size // gpus for model, size in spec.nodes if not pin or model == pin)
+            while replicas > max(1, slots):
+                replicas //= 2
         minutes = shape.median_minutes * math.exp(rng.gauss(0, shape.sigma))
         n += 1
         jobs.append(Job(id=f"{kind}-{n:05d}", arrival_s=round(t, 1), team=rng.choices(teams, weights=team_weights)[0],

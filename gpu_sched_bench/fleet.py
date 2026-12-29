@@ -71,6 +71,11 @@ class Fleet:
             out[p.gpu_model] = max(out.get(p.gpu_model, 0), p.gpus_per_node)
         return out
 
+    @property
+    def node_shapes(self) -> tuple[tuple[str, int], ...]:
+        """(GPU model, GPUs) of every node."""
+        return tuple((p.gpu_model, p.gpus_per_node) for p in self.pools for _ in range(p.count))
+
 
 def _pool(raw: dict, where: str) -> Pool:
     if not isinstance(raw, dict):

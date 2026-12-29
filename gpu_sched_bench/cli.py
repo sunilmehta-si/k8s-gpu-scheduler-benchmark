@@ -428,7 +428,7 @@ def _cmd_trace(args: argparse.Namespace) -> int:
         if args.trace_command == "generate":
             from .generate import TraceSpec, generate
             jobs = generate(TraceSpec(hours=args.hours, jobs_per_hour=args.rate, seed=args.seed,
-                                      max_gpus_per_node=fleet.max_gpus_per_node,
+                                      max_gpus_per_node=fleet.max_gpus_per_node, nodes=fleet.node_shapes,
                                       max_job_gpus=max(1, int(fleet.total_gpus * args.max_job_share)),
                                       pin_training=args.pin_training,
                                       pin_gpus_per_node=fleet.max_gpus_by_model.get(args.pin_training, 0),
