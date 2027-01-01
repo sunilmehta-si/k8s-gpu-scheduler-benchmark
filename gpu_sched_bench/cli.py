@@ -218,11 +218,23 @@ def _cmd_versions(args: argparse.Namespace) -> int:
     return 1 if (args.strict and ready) or not node_ok else 0
 
 
-def _read_results(path: str) -> dict:
+def _read_results(path: str, sweeps: bool = False) -> dict:
     """A results file is one JSON object. `gsb versions --json` writes a list, and a number or null is JSON too:
-    none of them is a results file, and reading one as if it were ended in a traceback."""
+    none of them is a results file, and reading one as if it were ended in a traceback. What gsb sweep writes has no
+    stacks' results, only their summary: `sweeps` is for the one command that reads it."""
     from .results import loads
-    return loads(Path(path).read_text(encoding="utf-8"), path)
+    try:
+        data = loads(Path(path).read_text(encoding="utf-8"), path)
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path} is not UTF-8 text ({exc.reason} at byte {exc.start})") from exc
+    if data.get("mode") in ("simulation-sweep", "simulation-load-curve"):
+        if sweeps:
+            return data
+        raise ValueError(f"{path} is a sweep, which only gsb report reads; give a file from gsb simulate or gsb cluster run")
+    stacks = data.get("stacks")
+    if not isinstance(stacks, dict) or not all(isinstance(s, dict) for s in stacks.values()):
+        raise ValueError(f"{path} is not a results file: it has no stacks with results")
+    return data
 
 
 def _cmd_chart(args: argparse.Namespace) -> int:
@@ -389,7 +401,7 @@ def _cmd_manifests(args: argparse.Namespace) -> int:
 def _cmd_report(args: argparse.Namespace) -> int:
     from .report import to_markdown
     try:
-        parts = [to_markdown(_read_results(f)) for f in args.results]
+        parts = [to_markdown(_read_results(f, sweeps=True)) for f in args.results]
     except (OSError, ValueError, KeyError) as exc:
         print(f"gsb: cannot read results: {exc}", file=sys.stderr)
         return 2
