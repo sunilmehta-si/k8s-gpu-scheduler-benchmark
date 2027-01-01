@@ -18,7 +18,8 @@ RESERVED_LABELS = ("kubernetes.io/hostname", "kubernetes.io/os", "type", "gsb.io
 
 # A label's or a taint's key: a name, with a DNS subdomain and a slash before it if it has a prefix.
 LABEL_KEY = re.compile(r"(?=[^/]{1,253}/|[^/]*$)([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?")
-TAINT = re.compile(r"(?P<key>[^=:]+)(=(?P<value>[^=:]*))?:(NoSchedule|PreferNoSchedule|NoExecute)")
+TAINT = re.compile(r"(?P<key>[^=:]+)(=(?P<value>[^=:]*))?:(?P<effect>NoSchedule|PreferNoSchedule|NoExecute)")
+OWN_TAINT = ("kwok.x-k8s.io/node", "NoSchedule")       # key and effect of the taint kwok.py puts on every node
 
 
 def _label_value(value) -> str | None:
@@ -142,11 +143,16 @@ def _pool(raw: dict, where: str) -> Pool:
     if not isinstance(taints, list):
         raise FleetError(f"{where} ({name}): taints must be a list.")
     taints = tuple(taints)
+    seen = {OWN_TAINT}
     for t in taints:
         m = TAINT.fullmatch(t) if isinstance(t, str) else None
         if not m or not LABEL_KEY.fullmatch(m["key"]) or not LABEL_VALUE.fullmatch(m["value"] or ""):
             raise FleetError(f"{where} ({name}): taint '{t}' must look like key=value:NoSchedule, with a key and value a "
                              "label could have.")
+        if (m["key"], m["effect"]) in seen:
+            raise FleetError(f"{where} ({name}): more than one taint {m['key']}:{m['effect']}: a node holds one per key and "
+                             f"effect, and every kwok node has {':'.join(OWN_TAINT)}.")
+        seen.add((m["key"], m["effect"]))
     return Pool(name=name, count=raw["count"], gpus_per_node=raw["gpus_per_node"],
                 gpu_model=model, price_per_gpu_hour=float(price),
                 cpu=int(raw.get("cpu", Pool.cpu)), memory_gib=int(raw.get("memory_gib", Pool.memory_gib)),
