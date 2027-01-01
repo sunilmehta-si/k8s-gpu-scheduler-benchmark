@@ -65,6 +65,25 @@ class ScriptTests(unittest.TestCase):
             self.assertFalse((tmp / "out/8/cluster-volcano").exists())   # nothing of the cut-off download is kept
             self.assertFalse((tmp / "out/8.partial").exists())
 
+    def test_fetch_cluster_runs_passes_over_a_run_whose_artifacts_have_expired(self):
+        # GitHub deletes artifacts after 90 days, and gh then fails with this message. The script stopped there with exit
+        # 1, so `fetch-cluster-runs.sh runs && gsb repeats runs` never reached gsb once the oldest run had expired.
+        import os
+        import tempfile
+        for message, code in (("no valid artifacts found to download", 0), ("HTTP 401: Bad credentials", 1)):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                gh = tmp / "gh"
+                gh.write_text('#!/bin/bash\nif [ "$1 $2" = "run list" ]; then printf "9\\n8\\n7\\n"; exit 0; fi\n'
+                              f'[ "$3" = 8 ] && {{ echo "{message}" >&2; exit 1; }}\n'
+                              'while [ $# -gt 0 ]; do [ "$1" = --dir ] && mkdir -p "$2/cluster-kai"; shift; done\n')
+                gh.chmod(0o755)
+                proc = subprocess.run(["bash", str(ROOT / "scripts/fetch-cluster-runs.sh"), str(tmp / "out")],
+                                      env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, code, proc.stderr)
+                self.assertIn(message, proc.stderr)                      # any other failure still stops, and says why
+                self.assertEqual(sorted(p.name for p in (tmp / "out").iterdir()), ["7", "9"] if code == 0 else ["9"])
+
     def test_every_download_a_script_applies_is_checked_against_a_pinned_sha256(self):
         import re
         pins = dict(line.split("=", 1) for line in (ROOT / "cluster/versions.env").read_text().splitlines()
