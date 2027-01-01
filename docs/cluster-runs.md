@@ -82,7 +82,9 @@ with its per-job table, and both timelines to the job summary. It uploads both r
 pod objects, events and scheduler logs. Versions are pinned in [`cluster/versions.env`](../cluster/versions.env), which the scripts and the
 cluster workflow read: kind v0.33.0 with the Kubernetes v1.37.0 node image by digest, kwok v0.8.0, Kueue v0.20.6,
 Volcano v1.16.0, KAI Scheduler 0.19.0; the GPU bin-packing kube-scheduler matches the cluster's version. To try
-another release locally, set the variable, for example `KAI_VERSION=0.18.7 scripts/install-kai.sh` for the release before.
+another release locally, set its version together with the checksum and commit of what the scripts download for it, for
+example `KAI_VERSION=0.18.7 KAI_CHART_SHA256=<its SHA-256> scripts/install-kai.sh` for the release before; the scripts
+refuse a version whose other pins are still those of the release in the file.
 
 `gsb versions` (or `make versions`) compares each pin with the latest upstream release and says how far behind
 it is; CI writes that table into every run's summary, and `--json PATH` writes the rows for tooling. A newer release counts as adoptable once it is 14 days old, and

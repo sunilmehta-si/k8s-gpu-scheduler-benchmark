@@ -6,6 +6,7 @@
 # Usage: scripts/cluster-up.sh        (CLUSTER, and any pin in cluster/versions.env, can be overridden)
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_matching_pins KWOK_VERSION KWOK_COMMIT KWOK_MANIFEST_SHA256
 CLUSTER="${CLUSTER:-gsb}"
 cd "$(dirname "$0")/.."
 

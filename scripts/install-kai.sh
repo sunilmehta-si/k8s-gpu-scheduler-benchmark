@@ -3,6 +3,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_kind_context
+require_matching_pins KAI_VERSION KAI_CHART_SHA256
 # helm pull writes the chart layer as it is in the registry, so its SHA-256 is the layer's digest; install that file.
 dir="$(mktemp -d)"
 helm pull oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler --version "$KAI_VERSION" -d "$dir"
