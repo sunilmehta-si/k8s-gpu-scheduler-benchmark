@@ -173,6 +173,6 @@ def load(path: str | Path) -> Fleet:
         data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     except UnicodeDecodeError as exc:
         raise FleetError(f"{path} is not UTF-8 text ({exc.reason} at byte {exc.start}); a fleet is a YAML file.") from exc
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:     # ValueError: a date or a number that Python cannot hold
         raise FleetError(f"{path} is not valid YAML: {exc}") from exc
     return parse(data)
