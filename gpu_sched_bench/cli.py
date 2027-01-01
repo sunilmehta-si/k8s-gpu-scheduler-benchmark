@@ -386,9 +386,11 @@ def _cmd_manifests(args: argparse.Namespace) -> int:
     from . import manifests
     from .fleet import FleetError, load as load_fleet
     from .presets import equal_quotas
-    from .trace import TraceError, load as load_trace
+    from .trace import TraceError, check_fits, load as load_trace
     try:
         fleet, jobs = load_fleet(args.fleet), load_trace(args.trace)
+        if args.part != "scheduler":        # the scheduler's configuration does not depend on the jobs
+            check_fits(jobs, fleet.max_gpus_per_node, fleet.max_gpus_by_model)
         shares = equal_quotas([j.team for j in jobs]) if args.quotas == "equal" else {}
         docs = manifests.render(args.stack, fleet, jobs, shares, args.speedup, args.part, args.kube_version)
     except (FleetError, TraceError, OSError, ValueError) as exc:

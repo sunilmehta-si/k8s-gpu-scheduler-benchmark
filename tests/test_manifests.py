@@ -68,6 +68,25 @@ class CommonManifestTests(unittest.TestCase):
                                    "--trace", str(ROOT / "traces/lab-32-8h.jsonl")]), 2)
 
 
+    def test_a_trace_the_fleet_cannot_hold_is_refused_as_simulate_and_cluster_run_do(self):
+        # Applied by hand, these Jobs would wait for ever: no node of the 32-GPU lab has 16 GPUs, and none is an L4.
+        import tempfile
+        job = ('{"id": "t-1", "arrival_s": 0, "team": "a", "kind": "training", "replicas": 1, "gpus_per_replica": %d, '
+               '"duration_s": 60, "gpu_model": "%s"}\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace.jsonl"
+            for text, part, code, message in ((job % (16, ""), "all", 2, "more GPUs per replica than any node has"),
+                                              (job % (1, "NVIDIA-L4"), "jobs", 2, "need a GPU model the fleet doesn't have"),
+                                              (job % (16, ""), "scheduler", 0, ""),            # says nothing about the jobs
+                                              (job % (8, "NVIDIA-H100-80GB-HBM3"), "all", 0, "")):
+                trace.write_text(text)
+                with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out, self.subTest(text=text, part=part):
+                    self.assertEqual(main(["manifests", "--stack", "default-binpack", "--part", part, "--fleet",
+                                           str(ROOT / "fleets/lab-32.yaml"), "--trace", str(trace)]), code)
+                    self.assertIn(message, err.getvalue())
+                    self.assertEqual(out.getvalue() == "", code == 2)
+
+
 class TraceNameTests(unittest.TestCase):
     """A trace's ids, teams and GPU models are free text to the simulator. On a cluster they are object names and label
     values, and the API server refused them: a team's namespace after the fake nodes existed, a Job mid-replay."""
