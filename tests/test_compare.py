@@ -71,6 +71,17 @@ class CompareTests(unittest.TestCase):
             with self.subTest(what=what), self.assertRaisesRegex(ValueError, f"different {what}.*the same name"):
                 compare(MODEL, cluster)
 
+    def test_a_model_with_other_quotas_than_the_cluster_run_is_called_out(self):
+        # --quotas none on one side only: the queues of KAI in the two runs are not the same setup, and nothing said so.
+        cluster = cluster_from(MODEL)
+        cluster["quotas"] = {}
+        self.assertIn("> **Warning:** kai ran with equal team quotas in the model and without quotas on the cluster.",
+                      compare(MODEL, cluster))
+        plain = cluster_from(MODEL)
+        plain["stacks"] = {"default": copy.deepcopy(MODEL["stacks"]["default"])}
+        plain["quotas"] = {}
+        self.assertNotIn("Warning", compare(MODEL, plain))                 # the default scheduler has no quotas to differ
+
     def test_mismatched_inputs_are_refused(self):
         other = cluster_from(MODEL)
         other["trace"] = {**other["trace"], "name": "other.jsonl"}

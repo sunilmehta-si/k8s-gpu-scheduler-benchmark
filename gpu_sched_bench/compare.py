@@ -55,6 +55,10 @@ def compare(model: dict, cluster: dict) -> str:
         lines += [f"> **Warning:** the cluster run failed its runtime check ({check.get('reason')}). Its numbers are not "
                   "comparable.", ""]
     for s in stacks:
+        quotas = ["with equal team quotas" if doc.get("quotas") else "without quotas" for doc in (model, cluster)]
+        if quotas[0] != quotas[1] and not s.startswith("default"):       # kube-scheduler has no quotas: one setup either way
+            lines += [f"> **Warning:** {s} ran {quotas[0]} in the model and {quotas[1]} on the cluster. The two are "
+                      "different setups.", ""]
         for doc, where in ((cluster, "on the cluster"), (model, "in the model")):
             m = doc["stacks"][s]
             if not finished(m):
