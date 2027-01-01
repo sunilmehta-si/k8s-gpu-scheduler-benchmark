@@ -74,6 +74,18 @@ class CollectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             repeats.collect(Path(tmp))
 
+    def test_a_download_that_was_cut_off_is_not_a_run(self):
+        # scripts/fetch-cluster-runs.sh leaves <run id>.partial when it is interrupted: some stacks, perhaps half a file.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write(root, "99", "kai", 3.9)
+            self.write(root, "100.partial", "kai", 4.0)
+            (root / "100.partial/cluster-volcano").mkdir()
+            (root / "100.partial/cluster-volcano/cluster-volcano.json").write_text('{"mode": "clu')
+            rows, skipped = repeats.collect(root)
+        self.assertEqual([(r["run"], r["stack"]) for r in rows], [("99", "kai")])
+        self.assertEqual([s.split(": ", 1)[1] for s in skipped], ["its download was cut off; fetch the runs again"])
+
     def test_repeats_of_one_dispatch_are_separate_runs_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

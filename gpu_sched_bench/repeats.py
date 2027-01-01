@@ -87,10 +87,16 @@ def run_key(run: str) -> tuple:
 
 def collect(root: Path) -> tuple[list[dict], list[str]]:
     """Read `<root>/<run id>/**/cluster-*.json`. Returns the rows, and the files skipped with the reason: a failed runtime
-    check, or jobs left unfinished. A run cut off by its timeout passes the check on the pods that ran, and its time and
+    check, jobs left unfinished, or a download that was cut off. A run cut off by its timeout passes the check on the pods that ran, and its time and
     cost are those of the part it ran."""
     rows, skipped = [], []
     for path in sorted(root.glob("*/**/cluster-*.json")):
+        fetched = root / path.relative_to(root).parts[0]
+        if fetched.suffix == ".partial":        # scripts/fetch-cluster-runs.sh renames a run once all of it is there
+            cut_off = f"{fetched}: its download was cut off; fetch the runs again"
+            if cut_off not in skipped:
+                skipped.append(cut_off)
+            continue
         run = run_label(root, path)
         data = loads(path.read_text(encoding="utf-8"), str(path))
         check = data.get("runtime_check")
