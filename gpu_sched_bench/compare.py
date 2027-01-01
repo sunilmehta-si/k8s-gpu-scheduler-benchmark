@@ -41,6 +41,11 @@ def compare(model: dict, cluster: dict) -> str:
         raise ValueError("compare needs a simulation results file and a cluster results file")
     if (model["fleet"]["name"], model["trace"]["name"]) != (cluster["fleet"]["name"], cluster["trace"]["name"]):
         raise ValueError("the two files are for different fleets or traces")
+    for part in ("fleet", "trace"):
+        if model[part] != cluster[part]:
+            raise ValueError(f"the two files are for different {part}s, both with the same name, {model[part]['name']}: "
+                             + "; ".join(f"{key} is {model[part].get(key)} in the model and {cluster[part].get(key)} on the cluster"
+                                         for key in cluster[part] if model[part].get(key) != cluster[part][key]))
     stacks = [s for s in cluster["stacks"] if s in model["stacks"]]
     if not stacks:
         raise ValueError("no stack appears in both files")
@@ -50,6 +55,10 @@ def compare(model: dict, cluster: dict) -> str:
         lines += [f"> **Warning:** the cluster run failed its runtime check ({check.get('reason')}). Its numbers are not "
                   "comparable.", ""]
     for s in stacks:
+        quotas = ["with equal team quotas" if doc.get("quotas") else "without quotas" for doc in (model, cluster)]
+        if quotas[0] != quotas[1] and not s.startswith("default"):       # kube-scheduler has no quotas: one setup either way
+            lines += [f"> **Warning:** {s} ran {quotas[0]} in the model and {quotas[1]} on the cluster. The two are "
+                      "different setups.", ""]
         for doc, where in ((cluster, "on the cluster"), (model, "in the model")):
             m = doc["stacks"][s]
             if not finished(m):

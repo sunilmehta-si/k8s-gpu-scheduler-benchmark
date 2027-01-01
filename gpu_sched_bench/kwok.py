@@ -5,10 +5,10 @@ scheduling benchmark needs. See https://kwok.sigs.k8s.io/ for how kwok manages t
 """
 from __future__ import annotations
 
-from .fleet import Fleet
+from .fleet import OWN_TAINT, Fleet
 
 POOL_LABEL = "gsb.io/pool"
-KWOK_TAINT = {"key": "kwok.x-k8s.io/node", "value": "fake", "effect": "NoSchedule"}
+KWOK_TAINT = {"key": OWN_TAINT[0], "value": "fake", "effect": OWN_TAINT[1]}
 
 
 def parse_taint(spec: str) -> dict:

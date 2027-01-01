@@ -16,6 +16,12 @@
   simulate` takes any text, as before.
 - A sweep row has `unfinished` for a stack that left jobs unfinished, and the sweep `unfinished_seeds`; both are
   written only when it happened, so the committed sweeps are unchanged.
+- `gsb compare` refuses two fleets or traces that only share a name, and warns when only one of the two runs had team
+  quotas. An unnamed fleet is always called "fleet", so runs of different sizes or prices were compared silently.
+- `gsb manifests` refuses a trace the fleet cannot hold, as `gsb simulate` and `gsb cluster run` do. `--part scheduler`
+  does not depend on the jobs and still takes any trace.
+- The cluster scripts refuse a version set without its checksum and commit. `VOLCANO_VERSION` alone installed the pinned
+  release and reported the other one as ready.
 
 ### Fixed
 - An evicted job is placed again in the same moment when a node has room for it. The simulator queued the victim
@@ -83,6 +89,14 @@
   Kubernetes does not take. A label `spot: true` stays `true`; it became `True`.
 - Reports, charts and results are UTF-8 whatever the locale. A trace may hold U+2028 inside a string. `gsb chart`
   leaves room for long stack names.
+- The stranded cost of a cluster run counted independent pods that were bound and not yet started; its GPU-hours never
+  did. New cluster runs can show a slightly lower `cost.stranded`; simulations and every quoted number are unchanged.
+- `gsb repeats` counted a run whose download was cut off, and given a directory one level too high it merged every run
+  into one. It names and skips the first, and refuses the second.
+- `scripts/fetch-cluster-runs.sh` stopped at the first run whose artifacts had expired (after 90 days). It names the run
+  and goes on to the next.
+- A results file that cannot be read is refused by name, with the reason; a sweep file gave only `gsb: 'stacks'`. A fleet
+  with a date or number YAML cannot build, or with two taints of the same key and effect, is refused when it is read.
 
 ### Added
 - The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`

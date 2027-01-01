@@ -109,6 +109,20 @@ class ClusterResultTests(unittest.TestCase):
         self.assertAlmostEqual(cost["by_team"]["blue"], 2 * 8 * 600 * 3.6 / 3600, places=2)
         self.assertIsNotNone(cost["per_useful_gpu_h"])
 
+    def test_only_a_gangs_gpus_are_in_the_stranded_cost_as_in_the_stranded_hours(self):
+        # An independent pod bound at 0 and started at 60 waits for kwok, not for a gang. Its minute was in the
+        # stranded cost and not in the stranded GPU-hours: in results/cluster/cluster-kai.json, $3.50 where the gang held $3.33.
+        jobs = [Job("nb", 0, "red", "notebook", 1, 4, 600), Job("late", 0, "red", "notebook", 1, 4, 600)]
+        runs = [run("nb", "nb-0", "n-000", 0, 60, 660), run("late", "late-0", "n-001", 0, None, None)]
+        r = to_result(FLEET, jobs, runs, "kai", START, SPEED, collected_at=START + 660 / SPEED)
+        self.assertEqual(r.stranded_gpu_s, 0)
+        self.assertEqual(metrics.cost(r)["stranded"], 0)
+        self.assertAlmostEqual(metrics.cost(r)["by_team"]["red"], 2 * 4 * 660 * 3.6 / 3600, places=2)      # billed as before
+        gang = [Job("g", 0, "blue", "training", 2, 8, 600, 0, True)]
+        r = to_result(FLEET, gang, [run("g", "g-0", "n-000", 0, 0, 900), run("g", "g-1", "n-001", 300, 300, 900)], "kai", START, SPEED)
+        self.assertEqual(metrics.cost(r)["stranded"], round(r.stranded_gpu_s / 3600 * 3.6, 2))
+        self.assertGreater(r.stranded_gpu_s, 0)
+
     def test_a_real_cluster_run_reads_pod_times_as_whole_seconds(self):
         from gpu_sched_bench.cluster import collect, run
         self.assertEqual(collect.TIMESTAMP_RESOLUTION_S, 1.0)

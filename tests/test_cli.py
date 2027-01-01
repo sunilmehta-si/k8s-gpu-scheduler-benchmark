@@ -64,6 +64,36 @@ class CliTests(unittest.TestCase):
                         self.assertIn("not a results file", err.getvalue())
             self.assertFalse((Path(tmp) / "c.svg").exists())
 
+    def test_a_results_file_that_cannot_be_used_is_named_with_what_is_wrong(self):
+        import io as _io
+        import tempfile
+        from contextlib import redirect_stderr
+        from pathlib import Path
+        # A sweep has no stacks: gsb chart answered "gsb: 'stacks'". A file cut in half gave the position of the JSON error
+        # and, of the several files gsb report takes, not which; a null where the stacks belong was a traceback.
+        with tempfile.TemporaryDirectory() as tmp:
+            cut, null, empty = (Path(tmp) / f"{name}.json" for name in ("cut", "null", "empty"))
+            cut.write_text('{"mode": "simul')
+            null.write_text('{"mode": "simulation", "stacks": null}')
+            empty.write_text('{"mode": "simulation", "stacks": {"kai": null}}')
+            sweep = "results/sweep-mixed-256.json"
+            chart, line = ["-o", str(Path(tmp) / "c.svg")], ["--stack", "kai"]
+            for argv, path, message in (
+                    (["chart", sweep, *chart], sweep, "a sweep"), (["timeline", sweep, *line], sweep, "a sweep"),
+                    (["report", "results/lab-32.json", str(cut)], cut, "is not valid JSON"),
+                    (["compare", "results/cluster/model-kai.json", str(cut)], cut, "is not valid JSON"),
+                    (["report", str(null)], null, "no stacks"), (["chart", str(null), *chart], null, "no stacks"),
+                    (["timeline", str(null), *line], null, "no stacks"), (["compare", str(null), str(null)], null, "no stacks"),
+                    (["timeline", str(empty), *line], empty, "no stacks"), (["report", str(empty)], empty, "no stacks")):
+                err = _io.StringIO()
+                with self.subTest(argv=" ".join(argv[:2])), redirect_stderr(err), redirect_stdout(_io.StringIO()):
+                    self.assertEqual(main(argv), 2)
+                    self.assertIn(str(path), err.getvalue())
+                    self.assertIn(message, err.getvalue())
+            with redirect_stdout(_io.StringIO()) as out:
+                self.assertEqual(main(["report", sweep]), 0)                    # the one command that renders a sweep
+            self.assertIn("seeded traces", out.getvalue())
+
     def test_a_fleet_or_trace_that_is_not_text_is_refused_by_every_command(self):
         import gzip
         import io as _io

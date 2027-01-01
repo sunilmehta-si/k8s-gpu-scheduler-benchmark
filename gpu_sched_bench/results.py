@@ -69,7 +69,10 @@ def run(fleet: Fleet, jobs: list[Job], stacks: list[str], quotas: str = "equal",
 
 def loads(text: str, source: str = "input") -> dict:
     """Parse a results file. It is one JSON object; any other JSON value is refused by name."""
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"{source} is not valid JSON ({exc})") from exc
     if not isinstance(data, dict):
         found = {list: "a list", str: "a string", bool: "true or false", type(None): "null"}.get(type(data), "a number")
         raise ValueError(f"{source} is not a results file: expected a JSON object, found {found}")

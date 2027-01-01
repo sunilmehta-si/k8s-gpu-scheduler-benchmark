@@ -3,6 +3,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_kind_context
+require_matching_pins KUEUE_VERSION KUEUE_MANIFEST_SHA256
 manifest="$(fetch_checked "https://github.com/kubernetes-sigs/kueue/releases/download/$KUEUE_VERSION/manifests.yaml" \
   "$KUEUE_MANIFEST_SHA256")"
 kubectl apply --server-side -f "$manifest"

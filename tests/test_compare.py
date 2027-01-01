@@ -60,6 +60,28 @@ class CompareTests(unittest.TestCase):
         stuck["stacks"]["kai"]["jobs_finished"] = 11
         self.assertIn("> **Warning:** kai finished 11 of 12 jobs in the model.", compare(stuck, cluster_from(MODEL)))
 
+    def test_a_fleet_or_trace_that_only_shares_its_name_is_refused(self):
+        # A fleet file without a name is called "fleet", and an edited trace keeps its file name. Compared by name alone,
+        # a 64-GPU cluster run was put next to a 32-GPU model, and the difference read as the scheduler's.
+        bigger, longer, dearer = (cluster_from(MODEL) for _ in range(3))
+        bigger["fleet"] = {**bigger["fleet"], "nodes": 12, "gpus": 64}
+        longer["trace"] = {**longer["trace"], "jobs": 13}
+        dearer["fleet"]["pools"][0]["price_per_gpu_hour"] = 9.0
+        for cluster, what in ((bigger, "fleets"), (longer, "traces"), (dearer, "fleets")):
+            with self.subTest(what=what), self.assertRaisesRegex(ValueError, f"different {what}.*the same name"):
+                compare(MODEL, cluster)
+
+    def test_a_model_with_other_quotas_than_the_cluster_run_is_called_out(self):
+        # --quotas none on one side only: the queues of KAI in the two runs are not the same setup, and nothing said so.
+        cluster = cluster_from(MODEL)
+        cluster["quotas"] = {}
+        self.assertIn("> **Warning:** kai ran with equal team quotas in the model and without quotas on the cluster.",
+                      compare(MODEL, cluster))
+        plain = cluster_from(MODEL)
+        plain["stacks"] = {"default": copy.deepcopy(MODEL["stacks"]["default"])}
+        plain["quotas"] = {}
+        self.assertNotIn("Warning", compare(MODEL, plain))                 # the default scheduler has no quotas to differ
+
     def test_mismatched_inputs_are_refused(self):
         other = cluster_from(MODEL)
         other["trace"] = {**other["trace"], "name": "other.jsonl"}

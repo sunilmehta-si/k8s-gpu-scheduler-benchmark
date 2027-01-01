@@ -91,6 +91,16 @@ class PoolFieldTests(unittest.TestCase):
             with self.subTest(over=over), self.assertRaisesRegex(FleetError, message):
                 parse(self.pool(**over))
 
+    def test_two_taints_with_one_key_and_effect_are_refused(self):
+        # A node's taints are unique by key and effect, whatever their values, and every kwok node has gsb's own already.
+        for taints, repeated in ((["gpu=a:NoSchedule", "gpu=b:NoSchedule"], "gpu:NoSchedule"),
+                                 (["gpu:NoExecute", "gpu=:NoExecute"], "gpu:NoExecute"),
+                                 (["kwok.x-k8s.io/node=fake:NoSchedule"], "kwok.x-k8s.io/node:NoSchedule")):
+            with self.subTest(taints=taints), self.assertRaisesRegex(FleetError, f"more than one taint {repeated}"):
+                parse(self.pool(taints=taints))
+        both = ["gpu=a:NoSchedule", "gpu=a:NoExecute", "team=a:NoSchedule", "kwok.x-k8s.io/node=fake:NoExecute"]
+        self.assertEqual(parse(self.pool(taints=both)).pools[0].taints, tuple(both))
+
     def test_labels_and_taints_kubernetes_accepts_still_load(self):
         pool = parse(self.pool(name="h" * 59, labels={"gsb.io/tier": "training", "spot": True, "rack": 7, "empty": "", "none": None},
                                taints=["nvidia.com/gpu=present:NoSchedule", "dedicated:NoExecute", "a=:PreferNoSchedule"])).pools[0]
@@ -108,6 +118,32 @@ class PoolFieldTests(unittest.TestCase):
         from gpu_sched_bench.fleet import RESERVED_LABELS
         node = kwok.node_manifests(parse(self.pool()))[0]
         self.assertEqual(set(RESERVED_LABELS), set(node["metadata"]["labels"]))
+
+
+class FleetFileTests(unittest.TestCase):
+    def test_a_value_yaml_cannot_build_is_refused_not_a_traceback(self):
+        # YAML reads 2026-02-30 as a date and a run of digits as an integer; Python has no such date and, past 4,300
+        # digits, no such integer. Both raised a plain ValueError, which gsb fleet and gsb ablate do not catch.
+        import io
+        import tempfile
+        from contextlib import redirect_stderr, redirect_stdout
+        from pathlib import Path
+
+        from gpu_sched_bench.cli import main
+        from gpu_sched_bench.fleet import load
+        pools = "pools: [{name: a, count: 1, gpus_per_node: 8%s}]\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fleet.yaml"
+            for text in ("name: 2026-02-30\n" + pools % "", "name: lab\n" + pools % (", price_per_gpu_hour: " + "9" * 5000)):
+                path.write_text(text)
+                with self.subTest(text=text[:20]):
+                    with self.assertRaisesRegex(FleetError, "fleet.yaml is not valid YAML"):
+                        load(path)
+                    for argv in (["fleet", "summary", str(path)],
+                                 ["ablate", "--fleet", str(path), "--trace", "traces/lab-32-smoke.jsonl"]):
+                        with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
+                            self.assertEqual(main(argv), 2)
+                        self.assertIn(str(path), err.getvalue())
 
 
 class SampleFleetTests(unittest.TestCase):

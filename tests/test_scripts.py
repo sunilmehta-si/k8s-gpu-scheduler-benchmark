@@ -1,3 +1,4 @@
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -64,6 +65,25 @@ class ScriptTests(unittest.TestCase):
             self.assertFalse((tmp / "out/8/cluster-volcano").exists())   # nothing of the cut-off download is kept
             self.assertFalse((tmp / "out/8.partial").exists())
 
+    def test_fetch_cluster_runs_passes_over_a_run_whose_artifacts_have_expired(self):
+        # GitHub deletes artifacts after 90 days, and gh then fails with this message. The script stopped there with exit
+        # 1, so `fetch-cluster-runs.sh runs && gsb repeats runs` never reached gsb once the oldest run had expired.
+        import os
+        import tempfile
+        for message, code in (("no valid artifacts found to download", 0), ("HTTP 401: Bad credentials", 1)):
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as tmp:
+                tmp = Path(tmp)
+                gh = tmp / "gh"
+                gh.write_text('#!/bin/bash\nif [ "$1 $2" = "run list" ]; then printf "9\\n8\\n7\\n"; exit 0; fi\n'
+                              f'[ "$3" = 8 ] && {{ echo "{message}" >&2; exit 1; }}\n'
+                              'while [ $# -gt 0 ]; do [ "$1" = --dir ] && mkdir -p "$2/cluster-kai"; shift; done\n')
+                gh.chmod(0o755)
+                proc = subprocess.run(["bash", str(ROOT / "scripts/fetch-cluster-runs.sh"), str(tmp / "out")],
+                                      env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"}, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, code, proc.stderr)
+                self.assertIn(message, proc.stderr)                      # any other failure still stops, and says why
+                self.assertEqual(sorted(p.name for p in (tmp / "out").iterdir()), ["7", "9"] if code == 0 else ["9"])
+
     def test_every_download_a_script_applies_is_checked_against_a_pinned_sha256(self):
         import re
         pins = dict(line.split("=", 1) for line in (ROOT / "cluster/versions.env").read_text().splitlines()
@@ -117,6 +137,42 @@ class ScriptTests(unittest.TestCase):
         out = subprocess.run(["bash", "-c", probe], cwd=ROOT, capture_output=True, text=True,
                              env={"PATH": "/usr/bin:/bin", "KAI_VERSION": "9.9.9"})
         self.assertEqual(out.stdout.split()[0], "9.9.9")
+
+    def test_a_version_set_without_its_checksums_and_commits_is_refused(self):
+        # Volcano is fetched by commit, so VOLCANO_VERSION alone installed the pinned release and then said the other one
+        # was ready: a run measured on it would have carried the wrong version. The others stopped at a SHA-256 mismatch.
+        import tempfile
+        cases = [("install-volcano.sh", {"VOLCANO_VERSION": "v1.15.0"}, "VOLCANO_COMMIT"),
+                 ("install-volcano.sh", {"VOLCANO_VERSION": "v1.15.0", "VOLCANO_COMMIT": "c" * 40}, "VOLCANO_MANIFEST_SHA256"),
+                 ("install-kueue.sh", {"KUEUE_VERSION": "v0.20.5"}, "KUEUE_MANIFEST_SHA256"),
+                 ("install-kai.sh", {"KAI_VERSION": "0.18.7"}, "KAI_CHART_SHA256"),
+                 ("cluster-up.sh", {"KWOK_VERSION": "v0.7.0", "KWOK_MANIFEST_SHA256": "d" * 64}, "KWOK_COMMIT")]
+        pins = dict(line.split("=", 1) for line in (ROOT / "cluster/versions.env").read_text().splitlines()
+                    if line and not line.startswith("#"))
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "calls"
+            for tool in ("kind", "kubectl", "helm", "curl"):
+                fake = Path(d) / tool
+                fake.write_text(f"#!/bin/sh\necho \"{tool} $*\" >> {log}\n"
+                                "[ \"$1 $2\" = \"config current-context\" ] && echo kind-gsb\nexit 0\n")
+                fake.chmod(0o755)
+            for script, env, missing in cases:
+                log.write_text("")
+                out = subprocess.run(["bash", f"scripts/{script}"], cwd=ROOT, capture_output=True, text=True,
+                                     env={"PATH": f"{d}:/usr/bin:/bin", **env})
+                with self.subTest(script=script, env=env):
+                    self.assertEqual(out.returncode, 1, out.stdout)
+                    self.assertRegex(out.stderr, rf"_VERSION is set to {re.escape(next(iter(env.values())))}, but {missing} is ")
+                    self.assertNotRegex(log.read_text(), r"curl|helm|create|apply")        # before anything is done
+        # All of a release's pins together, or the pinned version spelled out (as CI does), are let through.
+        for env in ({"VOLCANO_VERSION": "v1.15.0", "VOLCANO_COMMIT": "c" * 40, "VOLCANO_MANIFEST_SHA256": "d" * 64},
+                    {"VOLCANO_VERSION": pins["VOLCANO_VERSION"]}, {"VOLCANO_MANIFEST_SHA256": "d" * 64}):
+            probe = "source scripts/lib.sh; require_matching_pins VOLCANO_VERSION VOLCANO_COMMIT VOLCANO_MANIFEST_SHA256"
+            out = subprocess.run(["bash", "-c", probe], cwd=ROOT, capture_output=True, text=True,
+                                 env={"PATH": "/usr/bin:/bin", **env})
+            with self.subTest(env=env):
+                self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("KAI_VERSION=0.18.7 KAI_CHART_SHA256=", (ROOT / "docs/cluster-runs.md").read_text())
 
     def cluster_up(self, existing="", **env):
         """Run cluster-up.sh with stand-ins for kind, kubectl and curl; returns the result and the calls it made."""
