@@ -41,6 +41,11 @@ def compare(model: dict, cluster: dict) -> str:
         raise ValueError("compare needs a simulation results file and a cluster results file")
     if (model["fleet"]["name"], model["trace"]["name"]) != (cluster["fleet"]["name"], cluster["trace"]["name"]):
         raise ValueError("the two files are for different fleets or traces")
+    for part in ("fleet", "trace"):
+        if model[part] != cluster[part]:
+            raise ValueError(f"the two files are for different {part}s, both with the same name, {model[part]['name']}: "
+                             + "; ".join(f"{key} is {model[part].get(key)} in the model and {cluster[part].get(key)} on the cluster"
+                                         for key in cluster[part] if model[part].get(key) != cluster[part][key]))
     stacks = [s for s in cluster["stacks"] if s in model["stacks"]]
     if not stacks:
         raise ValueError("no stack appears in both files")
