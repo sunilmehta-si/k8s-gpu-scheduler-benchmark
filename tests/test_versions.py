@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import os
@@ -124,6 +125,15 @@ class GithubApiTests(unittest.TestCase):
         with mock.patch.object(versions.urllib.request, "urlopen", urlopen):
             self.assertEqual(versions.github_release_body("o/r", "v1.2.3"), "notes")
 
+    def test_an_answer_cut_short_is_a_versions_error(self):
+        # IncompleteRead is neither an OSError nor a ValueError, the two every lookup reports: gsb versions ended in a
+        # traceback on a connection that broke in the middle of GitHub's answer.
+        cut = http.client.IncompleteRead(b"[{")
+        for lookup in (lambda: versions.github_latest("a/b"), lambda: versions.github_stable("a/b"),
+                       lambda: versions.github_release_body("a/b", "v1.0.0")):
+            with mock.patch("urllib.request.urlopen", side_effect=cut), self.assertRaisesRegex(VersionsError, "a/b.*IncompleteRead"):
+                lookup()
+
     def test_an_unreachable_api_is_a_versions_error_for_both_lookups(self):
         urlopen, _ = serving({})
         with mock.patch.object(versions.urllib.request, "urlopen", urlopen):
@@ -241,6 +251,16 @@ class NodeImageTests(unittest.TestCase):
             with self.subTest(pin=pin):
                 self.assertFalse(versions.node_image_listed({"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": pin}, body))
         self.assertTrue(versions.node_image_listed({"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": image}, body))
+
+    def test_a_missing_node_image_is_an_error_not_a_traceback(self):
+        pins = {k: v for k, v in read_pins().items() if k != "KIND_NODE_IMAGE"}
+        with self.assertRaisesRegex(VersionsError, "cluster/versions.env has no KIND_NODE_IMAGE"):
+            versions.node_image_listed(pins, lambda repo, tag: self.NOTES)
+        with mock.patch.object(versions, "read_pins", return_value=pins), \
+                mock.patch.object(versions, "github_latest", return_value=Release("v0.0.1", date(2026, 1, 1))), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["versions"]), 2)
+        self.assertIn("has no KIND_NODE_IMAGE", err.getvalue())
 
     def test_the_committed_pins_pass_against_the_real_notes_shape(self):
         pins = read_pins()

@@ -97,6 +97,30 @@ class CollectTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "both hold kai of run cluster-runs.*expected <run id>/"):
                 repeats.collect(root.parent)
 
+    def test_runs_of_another_trace_or_fleet_are_refused(self):
+        # The medians say "many cluster runs of the same trace", and a run of another trace went into them unnoticed: its
+        # cost became an outcome of the stack. gsb compare already refuses such a pair.
+        fleet = {"name": "lab-32", "gpus": 32, "pools": [{"name": "h100", "price_per_gpu_hour": 2.5}]}
+        trace = {"name": "lab-32-smoke.jsonl", "jobs": 12, "requested_gpu_h": 103.7}
+        quotas = {"product": 0.5, "research": 0.5}
+        cheaper = {**fleet, "pools": [{"name": "h100", "price_per_gpu_hour": 2.0}]}
+        for stack, change, message in (("kai", {"trace": {**trace, "name": "lab-32.jsonl"}}, "different traces"),
+                                       ("kai", {"fleet": cheaper}, "different fleets, both named lab-32"),
+                                       ("kai", {"quotas": {}}, "with team quotas.*without"),
+                                       ("default", {"quotas": {}}, None),            # kube-scheduler has no quotas
+                                       ("kai", {"fleet": {"name": "lab-32", "gpus": 32}}, None)):       # an older file
+            with self.subTest(stack=stack, change=change), tempfile.TemporaryDirectory() as tmp:
+                for run, extra in (("99", {}), ("100", change)):
+                    path = Path(tmp) / run / f"cluster-{stack}" / f"cluster-{stack}.json"
+                    path.parent.mkdir(parents=True)
+                    path.write_text(json.dumps({**cluster_file({stack: stack_result(4.0)}), "fleet": fleet, "trace": trace,
+                                                "quotas": quotas, **extra}))
+                if message is None:
+                    self.assertEqual(len(repeats.collect(Path(tmp))[0]), 2)
+                    continue
+                with self.assertRaisesRegex(ValueError, f"99/cluster-kai/.*{message}|100/cluster-kai/.*{message}"):
+                    repeats.collect(Path(tmp))
+
     def test_repeats_of_one_dispatch_are_separate_runs_in_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
