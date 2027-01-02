@@ -85,12 +85,32 @@ def run_key(run: str) -> tuple:
     return (int(rid) if rid.isdigit() else 0, rid, int(rep) if rep.isdigit() else 1, run)
 
 
+def _same_setup(first: tuple[Path, dict], path: Path, data: dict) -> None:
+    """Refuse a run of another fleet or trace than the first one's: a median over both is of neither. Only what both
+    files record is compared, so a file from an older version still counts."""
+    other, before = first
+    for part in ("fleet", "trace"):
+        a, b = before.get(part) or {}, data.get(part) or {}
+        if any(a[key] != b[key] for key in a.keys() & b.keys()):
+            names = f"{a.get('name')} and {b.get('name')}" if a.get("name") != b.get("name") else f"both named {a.get('name')}"
+            raise ValueError(f"{other} and {path} are runs of different {part}s, {names}; summarise them separately")
+
+
+def _same_quotas(first: tuple[Path, dict], path: Path, data: dict) -> None:
+    other, before = first
+    if "quotas" in before and "quotas" in data and bool(before["quotas"]) != bool(data["quotas"]):
+        had, has = (other, path) if before["quotas"] else (path, other)
+        raise ValueError(f"{had} ran with team quotas and {has} without; summarise them separately")
+
+
 def collect(root: Path) -> tuple[list[dict], list[str]]:
     """Read `<root>/<run id>/**/cluster-*.json`. Returns the rows, and the files skipped with the reason: a failed runtime
     check, jobs left unfinished, or a download that was cut off. A run cut off by its timeout passes the check on the pods that ran, and its time and
     cost are those of the part it ran."""
     rows, skipped = [], []
     seen: dict[tuple[str, str], Path] = {}
+    first: tuple[Path, dict] | None = None             # the first run kept, and the first of a stack that has quotas
+    first_quotas: tuple[Path, dict] | None = None
     for path in sorted(root.glob("*/**/cluster-*.json")):
         fetched = root / path.relative_to(root).parts[0]
         if fetched.suffix == ".partial":        # scripts/fetch-cluster-runs.sh renames a run once all of it is there
@@ -111,6 +131,11 @@ def collect(root: Path) -> tuple[list[dict], list[str]]:
                 if other != path:
                     raise ValueError(f"{other} and {path} both hold {row['stack']} of run {run}; expected <run id>/**/cluster-*.json "
                                      f"under {root}, so is it the directory the runs were fetched into?")
+                first = first or (path, data)
+                _same_setup(first, path, data)
+                if not row["stack"].startswith("default"):       # kube-scheduler has no quotas: one setup either way
+                    first_quotas = first_quotas or (path, data)
+                    _same_quotas(first_quotas, path, data)
                 rows.append(row)
             else:
                 skipped.append(f"{path}: {row['stack']} finished {stack['jobs_finished']} of {stack['jobs']} jobs")
