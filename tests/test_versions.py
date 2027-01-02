@@ -1,3 +1,4 @@
+import http.client
 import io
 import json
 import os
@@ -123,6 +124,15 @@ class GithubApiTests(unittest.TestCase):
         urlopen, _ = serving({"/releases/tags/v1.2.3": {"body": "notes"}})
         with mock.patch.object(versions.urllib.request, "urlopen", urlopen):
             self.assertEqual(versions.github_release_body("o/r", "v1.2.3"), "notes")
+
+    def test_an_answer_cut_short_is_a_versions_error(self):
+        # IncompleteRead is neither an OSError nor a ValueError, the two every lookup reports: gsb versions ended in a
+        # traceback on a connection that broke in the middle of GitHub's answer.
+        cut = http.client.IncompleteRead(b"[{")
+        for lookup in (lambda: versions.github_latest("a/b"), lambda: versions.github_stable("a/b"),
+                       lambda: versions.github_release_body("a/b", "v1.0.0")):
+            with mock.patch("urllib.request.urlopen", side_effect=cut), self.assertRaisesRegex(VersionsError, "a/b.*IncompleteRead"):
+                lookup()
 
     def test_an_unreachable_api_is_a_versions_error_for_both_lookups(self):
         urlopen, _ = serving({})

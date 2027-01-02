@@ -12,6 +12,7 @@ names it, so a fix that has aged is not held back by the one released after it.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -109,8 +110,12 @@ def _github_json(path: str) -> object:
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(request, timeout=20) as response:   # noqa: S310 - fixed https API URL
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:   # noqa: S310 - fixed https API URL
+            return json.load(response)
+    except http.client.HTTPException as exc:
+        # An answer cut short (IncompleteRead) is neither an OSError nor a ValueError, the two every caller reports.
+        raise OSError(f"{type(exc).__name__}: {exc}") from exc
 
 
 def _release(data: dict) -> Release:
