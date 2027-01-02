@@ -252,6 +252,16 @@ class NodeImageTests(unittest.TestCase):
                 self.assertFalse(versions.node_image_listed({"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": pin}, body))
         self.assertTrue(versions.node_image_listed({"KIND_VERSION": "v0.33.0", "KIND_NODE_IMAGE": image}, body))
 
+    def test_a_missing_node_image_is_an_error_not_a_traceback(self):
+        pins = {k: v for k, v in read_pins().items() if k != "KIND_NODE_IMAGE"}
+        with self.assertRaisesRegex(VersionsError, "cluster/versions.env has no KIND_NODE_IMAGE"):
+            versions.node_image_listed(pins, lambda repo, tag: self.NOTES)
+        with mock.patch.object(versions, "read_pins", return_value=pins), \
+                mock.patch.object(versions, "github_latest", return_value=Release("v0.0.1", date(2026, 1, 1))), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(main(["versions"]), 2)
+        self.assertIn("has no KIND_NODE_IMAGE", err.getvalue())
+
     def test_the_committed_pins_pass_against_the_real_notes_shape(self):
         pins = read_pins()
         notes = f"* {pins['KIND_NODE_IMAGE'].split(':')[1].split('@')[0]}: `{pins['KIND_NODE_IMAGE']}`"
