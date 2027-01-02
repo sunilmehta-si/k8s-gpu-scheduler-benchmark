@@ -97,6 +97,10 @@
   and goes on to the next.
 - A results file that cannot be read is refused by name, with the reason; a sweep file gave only `gsb: 'stacks'`. A fleet
   with a date or number YAML cannot build, or with two taints of the same key and effect, is refused when it is read.
+- `gsb repeats` refuses runs of different fleets or traces, and runs with team quotas beside runs without. They went into
+  one median. Only what both files record is compared, so files of older versions still count.
+- `gsb versions` reports a GitHub answer that was cut short, and a `KIND_NODE_IMAGE` missing from
+  `cluster/versions.env`, as errors. Both ended in a traceback.
 
 ### Added
 - The `cluster` workflow's dispatch takes `repeats` (1 to 30) and runs every stack that many times; `gsb repeats`
